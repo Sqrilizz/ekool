@@ -72,14 +72,36 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
     private View watchedDecor;
     private android.view.ViewTreeObserver.OnGlobalLayoutListener layoutListener;
     private boolean refreshing = false;
+    private boolean layoutRefreshPosted = false;
+    private TextView watchedTitleView;
+    private String watchedTitleText = "";
+    private android.webkit.WebView watchedWebView;
+    private String watchedWebUrl = "";
+    private TextView watchedTimetableTabView;
+    private boolean watchedTimetableActive = false;
+    private TextView topScanView;
+    private TextView scannedTimetableTab;
+    private boolean scannedTimetableActive = false;
 
     private final Runnable layoutRefresh = new Runnable() {
         @Override
         public void run() {
+            layoutRefreshPosted = false;
             try {
                 refresh();
             } catch (Throwable ignored) {
             }
+        }
+    };
+
+    private final Runnable quickCheck = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                checkWatchedState();
+            } catch (Throwable ignored) {
+            }
+            handler.postDelayed(this, 30L);
         }
     };
 
@@ -112,8 +134,51 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         attachLayoutWatcher(activity);
         handler.removeCallbacks(tick);
         handler.removeCallbacks(layoutRefresh);
+        handler.removeCallbacks(quickCheck);
+        layoutRefreshPosted = false;
         handler.postDelayed(tick, 1200L);
-        scheduleLayoutRefresh(250L);
+        handler.postDelayed(quickCheck, 30L);
+        scheduleLayoutRefresh(150L);
+    }
+
+    private void checkWatchedState() {
+        Activity activity = currentActivity;
+        if (activity == null || activity.isFinishing()) {
+            return;
+        }
+        boolean needRefresh = false;
+        if (watchedTitleView != null) {
+            if (!watchedTitleView.isAttachedToWindow() || !watchedTitleView.isShown()) {
+                needRefresh = true;
+            } else {
+                CharSequence cs = watchedTitleView.getText();
+                String value = cs == null ? "" : cs.toString().trim();
+                if (!value.equals(watchedTitleText)) {
+                    needRefresh = true;
+                }
+            }
+        } else if (watchedWebView != null) {
+            String url = watchedWebView.getUrl();
+            if (url == null) {
+                url = "";
+            }
+            if (!watchedWebView.isShown() || !url.equals(watchedWebUrl)) {
+                needRefresh = true;
+            }
+        }
+        if (!needRefresh && watchedTimetableTabView != null) {
+            if (!watchedTimetableTabView.isAttachedToWindow() || !watchedTimetableTabView.isShown()) {
+                needRefresh = true;
+            } else {
+                boolean activeNow = isTabTextViewActive(watchedTimetableTabView);
+                if (activeNow != watchedTimetableActive) {
+                    needRefresh = true;
+                }
+            }
+        }
+        if (needRefresh) {
+            scheduleLayoutRefresh(0L);
+        }
     }
 
     private void attachLayoutWatcher(Activity activity) {
@@ -127,7 +192,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             layoutListener = new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
                 @Override
                 public void onGlobalLayout() {
-                    scheduleLayoutRefresh(90L);
+                    scheduleLayoutRefresh(16L);
                 }
             };
             decor.getViewTreeObserver().addOnGlobalLayoutListener(layoutListener);
@@ -150,7 +215,10 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
     }
 
     private void scheduleLayoutRefresh(long delayMs) {
-        handler.removeCallbacks(layoutRefresh);
+        if (layoutRefreshPosted) {
+            return;
+        }
+        layoutRefreshPosted = true;
         handler.postDelayed(layoutRefresh, delayMs);
     }
 
@@ -205,6 +273,8 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         if (activity == currentActivity) {
             handler.removeCallbacks(tick);
             handler.removeCallbacks(layoutRefresh);
+            handler.removeCallbacks(quickCheck);
+            layoutRefreshPosted = false;
             detachLayoutWatcher();
             dismissCalculator();
             removeBanner();
@@ -320,11 +390,17 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         }
 
         String topTitle = findTopTitle(activity, decor, texts);
+        watchedTitleView = topScanView;
+        watchedTitleText = topTitle;
         int mode;
         if (topTitle.length() > 0) {
+            watchedWebView = null;
+            watchedWebUrl = "";
             sawTopTitle = true;
             emptyTitleTicks = 0;
             if ("Konto".equals(topTitle)) {
+                watchedTimetableTabView = null;
+                watchedTimetableActive = false;
                 hideBanner();
                 hideTimetableOverlay();
                 bannerKey = "";
@@ -332,12 +408,16 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             }
             mode = isMainTitle(topTitle) ? 1 : 2;
         } else {
+            watchedTitleView = null;
+            watchedTitleText = "";
             android.webkit.WebView web = findWebView(decor);
             if (web != null) {
                 String url = web.getUrl();
                 if (url == null) {
                     url = "";
                 }
+                watchedWebView = web;
+                watchedWebUrl = url;
                 if (url.contains("weekly-reports.ekool.eu")) {
                     topTitle = "Nädalaraport";
                     mode = 2;
@@ -358,6 +438,10 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 topTitle = "Vestlused";
                 mode = 2;
             } else {
+                watchedWebView = null;
+                watchedWebUrl = "";
+                watchedTimetableTabView = null;
+                watchedTimetableActive = false;
                 hideBanner();
                 hideTimetableOverlay();
                 bannerKey = "";
@@ -386,6 +470,8 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             bannerView.setVisibility(View.VISIBLE);
         }
         boolean showTimetable = "Kalender".equals(topTitle) && isTimetableTabActive(activity, decor);
+        watchedTimetableTabView = "Kalender".equals(topTitle) ? scannedTimetableTab : null;
+        watchedTimetableActive = showTimetable;
         updateTimetableOverlay(activity, decor, showTimetable);
     }
 
@@ -426,6 +512,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         topScanBest = "";
         topScanY = Integer.MAX_VALUE;
         topScanX = Integer.MAX_VALUE;
+        topScanView = null;
         try {
             scanTopTitleView(decor, statusBar, maxTop, maxLeft);
         } catch (Throwable ignored) {
@@ -434,7 +521,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
     }
 
     private void scanTopTitleView(View view, int statusBar, int maxTop, int maxLeft) {
-        if (view == null || view == bannerView || view == button) {
+        if (view == null || view == bannerView || view == button || view == timetableOverlay) {
             return;
         }
         if (view instanceof TextView && view.isShown()) {
@@ -456,6 +543,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                             topScanY = y;
                             topScanX = x;
                             topScanBest = value;
+                            topScanView = (TextView) view;
                         }
                     }
                 }
@@ -728,16 +816,26 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
 
     private boolean isTimetableTabActive(Activity activity, ViewGroup decor) {
         int statusBar = statusBarHeight(activity);
+        scannedTimetableTab = null;
+        scannedTimetableActive = false;
         try {
-            return scanTimetableTab(decor, statusBar, statusBar + dp(120));
+            scanTimetableTab(decor, statusBar, statusBar + dp(120));
         } catch (Throwable ignored) {
-            return false;
         }
+        return scannedTimetableActive;
     }
 
-    private boolean scanTimetableTab(View view, int minY, int maxY) {
+    private boolean isTabTextViewActive(TextView view) {
+        if (isViewSelected(view)) {
+            return true;
+        }
+        int color = view.getCurrentTextColor();
+        return Color.blue(color) > 150 && Color.blue(color) - Color.red(color) > 50;
+    }
+
+    private void scanTimetableTab(View view, int minY, int maxY) {
         if (view == null || view == bannerView || view == button || view == timetableOverlay) {
-            return false;
+            return;
         }
         if (view instanceof TextView && view.isShown()) {
             CharSequence cs = ((TextView) view).getText();
@@ -745,12 +843,12 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 int[] loc = new int[2];
                 view.getLocationOnScreen(loc);
                 if (loc[1] >= minY && loc[1] <= maxY) {
-                    if (isViewSelected(view)) {
-                        return true;
+                    TextView textView = (TextView) view;
+                    if (scannedTimetableTab == null) {
+                        scannedTimetableTab = textView;
                     }
-                    int color = ((TextView) view).getCurrentTextColor();
-                    if (Color.blue(color) > 150 && Color.blue(color) - Color.red(color) > 50) {
-                        return true;
+                    if (isTabTextViewActive(textView)) {
+                        scannedTimetableActive = true;
                     }
                 }
             }
@@ -758,12 +856,9 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) {
-                if (scanTimetableTab(group.getChildAt(i), minY, maxY)) {
-                    return true;
-                }
+                scanTimetableTab(group.getChildAt(i), minY, maxY);
             }
         }
-        return false;
     }
 
     private boolean isViewSelected(View view) {
