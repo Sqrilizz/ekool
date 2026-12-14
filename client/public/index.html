@@ -1,0 +1,2396 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mKool Lite</title>
+<style>
+  :root {
+    --bg: #f2f5f7;
+    --panel: #ffffff;
+    --panel-2: #f8fafb;
+    --text: #172027;
+    --muted: #61717d;
+    --line: #d9e1e6;
+    --accent: #0d6b73;
+    --accent-2: #0b4f56;
+    --accent-soft: #e2f0f1;
+    --danger: #a33a2b;
+    --danger-soft: #f7e7e4;
+    --ok: #2c6b3f;
+    --ok-soft: #e4f1e8;
+    --shadow: 0 1px 2px rgba(20, 35, 45, .05), 0 8px 28px rgba(20, 35, 45, .06);
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  [data-theme="dark"] {
+    --bg: #10171b;
+    --panel: #172127;
+    --panel-2: #1b262d;
+    --text: #e8eef1;
+    --muted: #94a4ae;
+    --line: #2b3a43;
+    --accent: #54b8bb;
+    --accent-2: #7dd0d2;
+    --accent-soft: #17363a;
+    --danger: #e08a7c;
+    --danger-soft: #3a2421;
+    --ok: #84c79a;
+    --ok-soft: #1d3225;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 34px rgba(0, 0, 0, .22);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: var(--accent); }
+  .hidden { display: none !important; }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 16px;
+    padding: 12px 20px;
+    background: color-mix(in srgb, var(--panel) 92%, transparent);
+    border-bottom: 1px solid var(--line);
+    backdrop-filter: blur(10px);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -.01em; }
+  .brand-mark {
+    width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+    background: var(--accent); color: #fff; font-weight: 800; font-size: 14px;
+  }
+  .brand small { display: block; color: var(--muted); font-weight: 500; font-size: 11px; letter-spacing: .02em; }
+  .top-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .status { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+  .dot.off { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+
+  .layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: calc(100vh - 59px); }
+  .sidebar {
+    border-right: 1px solid var(--line); padding: 18px 14px;
+    display: flex; flex-direction: column; gap: 18px;
+    background: var(--panel-2);
+  }
+  .sidebar-block { display: flex; flex-direction: column; gap: 8px; }
+  .label { font-size: 11px; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); font-weight: 650; }
+  .role-select { width: 100%; }
+  .nav { display: flex; flex-direction: column; gap: 3px; }
+  .nav button {
+    display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+    padding: 9px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--muted);
+    font-weight: 550;
+  }
+  .nav button:hover { background: var(--accent-soft); color: var(--text); }
+  .nav button.active { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+  .nav .num { font-family: var(--mono); font-size: 11px; opacity: .7; width: 16px; }
+  .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+
+  .content { padding: 24px; max-width: 1100px; width: 100%; }
+  .panel-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 18px; }
+  .panel-head h1 { margin: 0; font-size: 24px; letter-spacing: -.02em; }
+  .panel-head p { margin: 4px 0 0; color: var(--muted); font-size: 13px; max-width: 640px; }
+  .panel-head .grow { flex: 1; }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: var(--shadow); padding: 18px; margin-bottom: 16px;
+  }
+  .card h2 { margin: 0 0 4px; font-size: 16px; }
+  .card .sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 5px; min-width: 130px; }
+  .field.grow { flex: 1; }
+  .field span { font-size: 12px; color: var(--muted); font-weight: 600; }
+  input, select, textarea {
+    border: 1px solid var(--line); background: var(--panel-2); border-radius: 8px;
+    padding: 8px 10px; outline: none; min-height: 38px;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  textarea { width: 100%; min-height: 150px; resize: vertical; font-family: var(--mono); font-size: 13px; line-height: 1.5; }
+  .btn {
+    border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    border-radius: 8px; padding: 8px 13px; min-height: 38px; font-weight: 600;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
+  .btn.danger { color: var(--danger); }
+  .btn.small { min-height: 30px; padding: 4px 9px; font-size: 12px; border-radius: 7px; }
+  .btn:disabled { opacity: .45; cursor: wait; }
+  .spacer { flex: 1; }
+
+  .login-wrap { max-width: 680px; margin: 7vh auto; padding: 0 20px; }
+  .login-card { padding: 28px; }
+  .login-card h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: -.025em; }
+  .login-card .lead { color: var(--muted); margin: 0 0 22px; }
+  .steps { margin: 0 0 18px; padding-left: 20px; color: var(--muted); font-size: 14px; }
+  .steps li { margin-bottom: 6px; }
+  .inline-code { font-family: var(--mono); font-size: 12px; background: var(--panel-2); border: 1px solid var(--line); padding: 2px 5px; border-radius: 5px; }
+  .notice { font-size: 13px; color: var(--muted); background: var(--panel-2); border: 1px dashed var(--line); border-radius: 9px; padding: 10px 12px; margin-top: 12px; }
+
+  .result-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; letter-spacing: .03em; padding: 3px 8px; border-radius: 99px; border: 1px solid transparent; }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 20%, transparent); }
+  .pill.err { background: var(--danger-soft); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 20%, transparent); }
+  .pill.neutral { background: var(--panel-2); color: var(--muted); border-color: var(--line); }
+  .muted { color: var(--muted); font-size: 13px; }
+  .error-text { color: var(--danger); font-size: 13px; }
+
+  .items { display: grid; gap: 10px; }
+  .item {
+    border: 1px solid var(--line); border-radius: 10px; padding: 13px 14px; background: var(--panel-2);
+  }
+  .item-head { display: flex; gap: 10px; align-items: flex-start; }
+  .item-title { font-weight: 650; margin-bottom: 4px; overflow-wrap: anywhere; }
+  .item-body { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .item dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin: 8px 0 0; font-size: 12.5px; }
+  .item dt { color: var(--muted); }
+  .item dd { margin: 0; overflow-wrap: anywhere; }
+  .item-actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+  .json-wrap { margin-top: 10px; }
+  .json-wrap summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  pre.json {
+    margin: 8px 0 0; padding: 14px; overflow: auto; max-height: 520px;
+    background: #0f181d; color: #dbe7ec; border-radius: 9px; font-family: var(--mono); font-size: 12px; line-height: 1.55;
+  }
+  [data-theme="light"] pre.json { background: #152026; color: #e5eef2; }
+  .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 18px; font-size: 13px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; overflow-wrap: anywhere; }
+  .role-info { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .tabs-inline { display: flex; gap: 6px; flex-wrap: wrap; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: var(--panel); padding: 7px 11px; min-height: 36px; font-size: 13px; }
+  .seg button.active { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+  .subject-list { display: grid; gap: 8px; }
+  .subject { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--panel-2); }
+  .subject h3 { margin: 0 0 6px; font-size: 14px; }
+  .course-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+  .journal-toolbar { margin-bottom: 14px; }
+  .journal-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .stat-tile { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--panel-2); }
+  .stat-tile .stat-value { font-size: 24px; font-weight: 750; letter-spacing: -.02em; line-height: 1.15; }
+  .stat-tile .stat-label { margin-top: 3px; font-size: 12px; color: var(--muted); }
+  .grade-badge { width: 42px; height: 42px; border-radius: 10px; display: grid; place-items: center; font-weight: 750; font-size: 18px; flex: 0 0 auto; border: 1px solid transparent; }
+  .grade-badge.g5 { background: var(--ok-soft); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 25%, transparent); }
+  .grade-badge.g4 { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+  .grade-badge.g3 { background: #f8eedc; color: #8a5a12; border-color: #e6c98f; }
+  .grade-badge.g2, .grade-badge.g1 { background: var(--danger-soft); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 25%, transparent); }
+  .grade-badge.gx { background: var(--panel); color: var(--muted); border-color: var(--line); font-size: 14px; }
+  [data-theme="dark"] .grade-badge.g3, [data-theme="oled"] .grade-badge.g3 { background: #33280f; color: #e7b45a; border-color: #5c451a; }
+  .journal-list { display: grid; gap: 12px; margin-top: 10px; }
+  .subject-card { border: 1px solid var(--line); border-radius: 11px; background: var(--panel-2); overflow: hidden; }
+  .subject-head { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .subject-head.clickable { cursor: pointer; }
+  .subject-head.clickable:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .subject-detail-top { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; flex-wrap: wrap; }
+  .subject-head .subject-name { font-weight: 700; font-size: 15px; }
+  .subject-head .subject-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .subject-avg { margin-left: auto; font-weight: 750; font-size: 15px; padding: 4px 10px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); }
+  .grade-row { display: flex; align-items: flex-start; gap: 12px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+  .grade-row:last-child { border-bottom: 0; }
+  .grade-main { flex: 1; min-width: 0; }
+  .grade-title-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+  .grade-subject { font-weight: 650; }
+  .grade-type { font-size: 12px; color: var(--muted); }
+  .grade-note { color: var(--muted); font-size: 13px; margin-top: 3px; overflow-wrap: anywhere; white-space: pre-line; }
+  .grade-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .grade-extra { margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: var(--panel); border: 1px dashed var(--line); font-size: 13px; }
+  .grade-extra dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; }
+  .grade-extra dt { color: var(--muted); }
+  .grade-extra dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+  .grade-extra-title { font-weight: 650; margin-bottom: 6px; }
+  .pill.warn { background: #f8eedc; color: #8a5a12; border-color: #e6c98f; }
+  [data-theme="dark"] .pill.warn, [data-theme="oled"] .pill.warn { background: #33280f; color: #e7b45a; border-color: #5c451a; }
+  .notice.warn { border-color: #e6c98f; color: #7a5314; background: #fbf4e7; }
+  [data-theme="dark"] .notice.warn, [data-theme="oled"] .notice.warn { background: #241d10; border-color: #5c451a; color: #e7c27a; }
+  .dist-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 28px; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .dist-bar { height: 8px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+  .dist-bar span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+  .date-head { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; margin-top: 6px; }
+  [data-theme="oled"] {
+    --bg: #000000;
+    --panel: #050505;
+    --panel-2: #080808;
+    --text: #eef2f4;
+    --muted: #919ba3;
+    --line: #1c1c1c;
+    --accent: #5ab8c0;
+    --accent-2: #82d3d8;
+    --accent-soft: #0d2628;
+    --danger: #e08a7c;
+    --danger-soft: #2a1714;
+    --ok: #84c79a;
+    --ok-soft: #10241a;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .6), 0 10px 34px rgba(0, 0, 0, .5);
+  }
+  [data-theme="oled"] pre.json { background: #060606; }
+
+  .calc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; min-height: 32px; align-items: center; }
+  .calc-chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 99px; padding: 3px 5px 3px 10px; font-weight: 750; border: 1px solid var(--line); background: var(--panel-2); font-size: 14px; }
+  .calc-chip.g5 { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 30%, transparent); background: var(--ok-soft); }
+  .calc-chip.g4 { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); background: var(--accent-soft); }
+  .calc-chip.g3 { color: #8a5a12; border-color: #e6c98f; background: #f8eedc; }
+  [data-theme="dark"] .calc-chip.g3, [data-theme="oled"] .calc-chip.g3 { color: #e7b45a; border-color: #5c451a; background: #33280f; }
+  .calc-chip.g2, .calc-chip.g1 { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); background: var(--danger-soft); }
+  .calc-chip button { border: 0; background: transparent; color: inherit; opacity: .65; cursor: pointer; font-size: 15px; line-height: 1; padding: 0 2px; }
+  .calc-chip button:hover { opacity: 1; }
+  .calc-quick { display: flex; gap: 6px; flex-wrap: wrap; }
+  .calc-quick button { width: 38px; height: 38px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel-2); font-weight: 750; font-size: 15px; }
+  .calc-quick button:hover { border-color: var(--accent); color: var(--accent); }
+  .calc-answer { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--panel-2); margin-top: 10px; }
+  .calc-answer h3 { margin: 0 0 5px; font-size: 15px; }
+  .calc-answer p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+
+  .tt-scroll { overflow-x: auto; margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: var(--panel-2); }
+  table.tt-table { border-collapse: separate; border-spacing: 4px; width: 100%; min-width: 780px; }
+  .tt-table th { font-size: 12px; color: var(--muted); font-weight: 700; padding: 4px 6px; text-align: center; }
+  .tt-table td { vertical-align: top; padding: 0; }
+  .tt-lesson { width: 76px; text-align: center; color: var(--muted); font-size: 11px; padding: 6px 4px !important; vertical-align: middle !important; }
+  .tt-lesson b { display: block; font-size: 16px; color: var(--text); line-height: 1.1; }
+  .tt-cell { border-radius: 7px; padding: 6px 7px; min-height: 48px; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+  .tt-cell.tt-empty { background: transparent; border: 1px dashed var(--line); }
+  .tt-entry + .tt-entry { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(127, 127, 127, .4); }
+  .tt-entry .tt-subj { font-weight: 800; font-size: 13px; }
+  .tt-entry .tt-t { display: block; }
+  .tt-entry .tt-r { font-weight: 650; }
+
+  @media (max-width: 780px) {
+    .layout { grid-template-columns: 1fr; }
+    .sidebar { border-right: 0; border-bottom: 1px solid var(--line); position: static; }
+    .nav { flex-direction: row; overflow-x: auto; padding-bottom: 2px; }
+    .nav button { width: auto; white-space: nowrap; }
+    .sidebar-foot { flex-direction: row; }
+    .content { padding: 18px 14px; }
+    .topbar { padding: 10px 14px; }
+    .brand small { display: none; }
+    .status .status-text { display: none; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">mK</div>
+    <div>mKool Lite<small>клиент eKool на открытом API</small></div>
+  </div>
+  <div class="top-actions">
+    <span class="status"><span id="statusDot" class="dot"></span><span id="statusText" class="status-text">проверка</span></span>
+    <button id="themeBtn" class="btn small" type="button">Тема</button>
+  </div>
+</header>
+
+<main>
+  <section id="loginView" class="login-wrap hidden">
+    <div class="card login-card">
+      <h1>Вход в eKool</h1>
+      <p class="lead">OAuth 2.0 Authorization Code + PKCE. Пароль вводится только на <span class="inline-code">login.ekool.eu</span>, клиент получает токен.</p>
+      <ol class="steps">
+        <li>Откройте страницу входа и авторизуйтесь.</li>
+        <li>После входа браузер попытается открыть <span class="inline-code">ekool://auth?code=...</span> и покажет ошибку — это нормально.</li>
+        <li>Скопируйте адрес из строки браузера целиком и вставьте ниже.</li>
+      </ol>
+      <div class="row">
+        <a id="authLink" class="btn primary" href="#" target="_blank" rel="noopener">Открыть страницу входа</a>
+        <button id="refreshAuthLink" class="btn" type="button">Новая ссылка</button>
+      </div>
+      <div class="field" style="margin-top:18px">
+        <span>Callback URL или code</span>
+        <textarea id="callbackInput" style="min-height:84px" placeholder="ekool://auth?code=...&state=..."></textarea>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="completeLoginBtn" class="btn primary" type="button">Завершить вход</button>
+        <span id="loginError" class="error-text"></span>
+      </div>
+      <div class="notice">Токены хранятся локально в <span class="inline-code">client/.data/tokens.json</span> с правами 600. Сервер слушает только 127.0.0.1.</div>
+    </div>
+  </section>
+
+  <section id="appView" class="layout hidden">
+    <aside class="sidebar">
+      <div class="sidebar-block">
+        <span class="label">Ученик / роль</span>
+        <select id="roleSelect" class="role-select"></select>
+        <div id="roleInfo" class="role-info"></div>
+      </div>
+      <nav id="nav" class="nav">
+        <button data-tab="overview" class="active"><span class="num">01</span>Обзор</button>
+        <button data-tab="journal"><span class="num">02</span>Дневник</button>
+        <button data-tab="calc"><span class="num">03</span>Калькулятор</button>
+        <button data-tab="feed"><span class="num">04</span>Лента</button>
+        <button data-tab="tasks"><span class="num">05</span>Задания</button>
+        <button data-tab="timetable"><span class="num">06</span>Расписание</button>
+        <button data-tab="grades"><span class="num">07</span>Оценки</button>
+        <button data-tab="absences"><span class="num">08</span>Пропуски</button>
+        <button data-tab="events"><span class="num">09</span>События</button>
+        <button data-tab="consents"><span class="num">10</span>Согласия</button>
+        <button data-tab="push"><span class="num">11</span>Push</button>
+        <button data-tab="console"><span class="num">12</span>API-консоль</button>
+      </nav>
+      <div class="sidebar-foot">
+        <button id="exportBtn" class="btn small" type="button">Экспорт JSON</button>
+        <button id="logoutBtn" class="btn small danger" type="button">Выйти</button>
+      </div>
+    </aside>
+
+    <div class="content">
+      <section id="tab-overview" class="tab-panel">
+        <div class="panel-head">
+          <div class="grow">
+            <h1>Обзор</h1>
+            <p>Профиль, роли и состояние аккаунта. Остальные вкладки используют выбранную роль.</p>
+          </div>
+          <button id="reloadPersonBtn" class="btn" type="button">Обновить профиль</button>
+        </div>
+        <div class="card">
+          <h2>Аккаунт</h2>
+          <div class="sub">Ответ <span class="inline-code">POST /legacy/person</span></div>
+          <div id="personSummary"></div>
+          <div class="row" style="margin-top:14px">
+            <button id="meBtn" class="btn" type="button">GET /user/me</button>
+            <button id="profileBtn" class="btn" type="button">GET /user/profile</button>
+            <button id="pushSettingsBtn" class="btn" type="button">GET /user/push-settings</button>
+          </div>
+          <div id="overviewResult"></div>
+        </div>
+        <div class="card">
+          <h2>Premium</h2>
+          <div class="sub">Статус Family Premium берётся из <span class="inline-code">roles[].mKoolActivated</span> ответа <span class="inline-code">POST /legacy/person</span> и проверяется приложением только на клиенте.</div>
+          <div id="premiumSummary"></div>
+          <label style="display:flex; align-items:flex-start; gap:8px; margin-top:12px; cursor:pointer">
+            <input id="premiumOverride" type="checkbox" style="min-height:auto; margin-top:3px">
+            <span class="muted">Клиентский override: считать Premium включённым для всех ролей (локально, аккаунт на сервере не меняется)</span>
+          </label>
+          <div class="row" style="margin-top:12px">
+            <button id="disableAdsBtn" class="btn" type="button">POST /legacy/disable-advertisements (true)</button>
+            <button id="disableAdsOffBtn" class="btn" type="button">disable-advertisements (false)</button>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <label class="field"><span>personId</span><input id="statPerson" type="text" inputmode="numeric"></label>
+            <label class="field"><span>studentId</span><input id="statStudent" type="text" inputmode="numeric"></label>
+            <label class="field"><span>gradeId</span><input id="statGrade" type="text" inputmode="numeric"></label>
+            <button id="gradeStatsBtn" class="btn" type="button">GET analytics /grade/{id}/details</button>
+          </div>
+          <div id="premiumResult"></div>
+        </div>
+      </section>
+
+      <section id="tab-journal" class="tab-panel hidden">
+        <div class="panel-head">
+          <div class="grow">
+            <h1>Дневник</h1>
+            <p>Альтернатива Päevik: оценки из ленты eKool с группировкой по предметам и датам, средний балл и детали каждой оценки.</p>
+          </div>
+          <button id="reloadJournalBtn" class="btn" type="button">Обновить</button>
+        </div>
+        <div class="card">
+          <div class="row journal-toolbar">
+            <div class="field">
+              <span>Вид</span>
+              <div class="seg" id="journalView">
+                <button data-view="subjects" class="active" type="button">По предметам</button>
+                <button data-view="dates" type="button">По датам</button>
+              </div>
+            </div>
+            <label class="field"><span>Предмет</span><select id="journalSubject"><option value="all">Все предметы</option></select></label>
+            <label class="field"><span>Период</span><select id="journalTerm"><option value="all">Весь доступный</option></select></label>
+          </div>
+          <div id="journalNotice"></div>
+          <div id="journalSummary"></div>
+        </div>
+        <div class="card">
+          <h2>Оценки</h2>
+          <div class="sub" id="journalMeta">Загрузите дневник.</div>
+          <div id="journalResult"></div>
+        </div>
+      </section>
+
+      <section id="tab-calc" class="tab-panel hidden">
+        <div class="panel-head">
+          <div class="grow">
+            <h1>Калькулятор оценок</h1>
+            <p>Введи текущие оценки и желаемую оценку за триместр — калькулятор покажет, какие оценки нужно получить.</p>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Текущие оценки</h2>
+          <div class="sub">Вручную (например, <span class="inline-code">2 3 3</span> или <span class="inline-code">2/3/3</span>) или из дневника.</div>
+          <div class="row">
+            <label class="field"><span>Предмет из дневника</span><select id="calcSubject"><option value="">— вручную —</option></select></label>
+            <button id="calcFillBtn" class="btn" type="button">Взять оценки из дневника</button>
+          </div>
+          <div class="row" style="margin-top:12px; align-items:flex-end">
+            <div class="field">
+              <span>Добавить оценку</span>
+              <div class="calc-quick" id="calcQuick">
+                <button data-grade="5" type="button">5</button>
+                <button data-grade="4" type="button">4</button>
+                <button data-grade="3" type="button">3</button>
+                <button data-grade="2" type="button">2</button>
+                <button data-grade="1" type="button">1</button>
+              </div>
+            </div>
+            <label class="field grow"><span>Или строкой</span><input id="calcGradesInput" type="text" placeholder="2 3 3 или 2/3/3"></label>
+            <button id="calcAddGradesBtn" class="btn" type="button">Добавить</button>
+            <button id="calcClearBtn" class="btn" type="button">Очистить</button>
+          </div>
+          <div id="calcChips" class="calc-chips"></div>
+        </div>
+        <div class="card">
+          <h2>Цель</h2>
+          <div class="row">
+            <label class="field"><span>Желаемая оценка за триместр</span>
+              <select id="calcTarget">
+                <option value="5">5</option>
+                <option value="4" selected>4</option>
+                <option value="3">3</option>
+                <option value="2">2</option>
+              </select>
+            </label>
+            <label class="field"><span>Порог среднего балла</span><input id="calcThreshold" type="number" step="0.05" min="1" max="5" value="3.5"></label>
+            <label class="field"><span>Сколько ещё работ</span><input id="calcRemaining" type="number" min="0" max="30" step="1" value="2"></label>
+          </div>
+          <div class="notice" style="margin-top:12px">Ориентиры для 5-балльной шкалы: <strong>5</strong> — средний ≥ 4.50, <strong>4</strong> — ≥ 3.50, <strong>3</strong> — ≥ 2.50, <strong>2</strong> — ≥ 1.50. Итоговую оценку учитель может выставить по своим правилам — расчёт ориентировочный.</div>
+          <div id="calcResult" style="margin-top:14px"></div>
+        </div>
+      </section>
+
+      <section id="tab-feed" class="tab-panel hidden">
+        <div class="panel-head"><div class="grow"><h1>Лента</h1><p>События и объявления выбранного ученика.</p></div></div>
+        <div class="card">
+          <div class="row">
+            <button id="loadFeedBtn" class="btn primary" type="button">Загрузить ленту</button>
+          </div>
+          <div id="feedResult"></div>
+        </div>
+      </section>
+
+      <section id="tab-tasks" class="tab-panel hidden">
+        <div class="panel-head"><div class="grow"><h1>Задания</h1><p>Домашние задания и личные задачи. Даты отправляются в формате ДД.ММ.ГГГГ.</p></div></div>
+        <div class="card">
+          <div class="row">
+            <label class="field"><span>С</span><input id="tasksStart" type="date"></label>
+            <label class="field"><span>По</span><input id="tasksEnd" type="date"></label>
+            <div class="field">
+              <span>Режим</span>
+              <div class="seg" id="tasksMode">
+                <button data-value="range" class="active" type="button">Диапазон</button>
+                <button data-value="page" type="button">Пагинация</button>
+              </div>
+            </div>
+            <button id="loadTasksBtn" class="btn primary" type="button">Загрузить</button>
+          </div>
+          <div id="tasksResult"></div>
+        </div>
+      </section>
+
+      <section id="tab-timetable" class="tab-panel hidden">
+        <div class="panel-head"><div class="grow"><h1>Расписание</h1><p>Школа публикует расписание на внешнем сайте Untis — клиент парсит его в таблицу. Внутренний API eKool остаётся ниже.</p></div></div>
+        <div class="card">
+          <h2>Внешнее расписание школы</h2>
+          <div class="sub">Ссылка берётся из <span class="inline-code">role.timetableUrl</span> (то, что eKool открывает как внешний сайт).</div>
+          <div class="row">
+            <label class="field"><span>Класс</span><select id="extClass"><option value="9B">9B</option></select></label>
+            <label class="field grow"><span>URL расписания</span><input id="extUrl" type="text" placeholder="https://..."></label>
+            <button id="loadExtTtBtn" class="btn primary" type="button">Загрузить расписание</button>
+          </div>
+          <div id="extTtNotice"></div>
+          <div id="extTtMeta" class="muted" style="margin-top:10px"></div>
+          <div id="extTtWrap"></div>
+        </div>
+        <div class="card">
+          <h2>Внутренний API eKool</h2>
+          <div class="sub">Для школ, которые не используют внешнее расписание.</div>
+          <div class="row">
+            <label class="field"><span>С</span><input id="ttStart" type="date"></label>
+            <label class="field"><span>По</span><input id="ttEnd" type="date"></label>
+            <label class="field">
+              <span>Тип</span>
+              <select id="ttMode">
+                <option value="timetable">/timetable</option>
+                <option value="lessons">/lessons</option>
+                <option value="page">/paginated/timetable</option>
+              </select>
+            </label>
+            <button id="loadTtBtn" class="btn" type="button">Загрузить</button>
+          </div>
+          <div id="ttResult"></div>
+        </div>
+      </section>
+
+      <section id="tab-grades" class="tab-panel hidden">
+        <div class="panel-head"><div class="grow"><h1>Оценки</h1><p>Предметы и курсы из журнала. Нажмите на курс, чтобы загрузить оценки.</p></div></div>
+        <div class="card">
+          <div class="row"><button id="loadGradesBtn" class="btn primary" type="button">Загрузить предметы</button></div>
+          <div id="gradesResult"></div>
+        </div>
+        <div class="card">
+          <h2>Оценки по курсу</h2>
+          <div class="sub">Ответ <span class="inline-code">POST /gradesheet/{student}/consolidated/{journal}</span></div>
+          <div id="gradesDetailResult"></div>
+        </div>
+      </section>
+
+      <section id="tab-absences" class="tab-panel hidden">
+        <div class="panel-head"><div class="grow"><h1>Пропуски</h1><p>Пропуски за последние 90 дней и детали по урокам.</p></div></div>
+        <div class="card">
+          <div class="row"><button id="loadAbsencesBtn" class="btn primary" type="button">Загрузить пропуски</button></div>
+          <div id="absencesResult"></div>
+        </div>
+        <div class="card">
+          <h2>Детали пропуска</h2>
+          <div class="sub">Ответ <span class="inline-code">POST /lessonEventByAbsence/{student}/{absence}</span></div>
+          <div id="absenceDetailResult"></div>
+        </div>
+      </section>
+
+      <section id="tab-events" class="tab-panel hidden">
+        <div class="panel-head"><div class="grow"><h1>События школы</h1><p>Опубликованные события и регистрация.</p></div></div>
+        <div class="card">
+          <div class="row">
+            <label class="field"><span>school_id</span><input id="eventsSchool" type="text" inputmode="numeric"></label>
+            <label class="field"><span>limit</span><input id="eventsLimit" type="number" value="20" min="1" max="100"></label>
+            <button id="loadEventsBtn" class="btn primary" type="button">Загрузить события</button>
+          </div>
+          <div id="eventsResult"></div>
+        </div>
+        <div class="card">
+          <h2>Детали события</h2>
+          <div class="sub">Ответ <span class="inline-code">GET /schools/{school}/events/{event}</span></div>
+          <div id="eventDetailResult"></div>
+        </div>
+      </section>
+
+      <section id="tab-consents" class="tab-panel hidden">
+        <div class="panel-head"><div class="grow"><h1>Согласия</h1><p>Согласия пользователя для выбранной школы.</p></div></div>
+        <div class="card">
+          <div class="row">
+            <label class="field"><span>user_id (personId)</span><input id="consentsUser" type="text" inputmode="numeric"></label>
+            <label class="field"><span>school_id</span><input id="consentsSchool" type="text" inputmode="numeric"></label>
+            <button id="loadConsentsBtn" class="btn primary" type="button">Загрузить согласия</button>
+          </div>
+          <div id="consentsResult"></div>
+        </div>
+      </section>
+
+      <section id="tab-push" class="tab-panel hidden">
+        <div class="panel-head"><div class="grow"><h1>Push-настройки</h1><p>Чтение и сохранение настроек уведомлений. JSON можно править вручную.</p></div></div>
+        <div class="card">
+          <div class="row"><button id="loadPushBtn" class="btn primary" type="button">Загрузить настройки</button></div>
+          <div class="field" style="margin-top:14px">
+            <span>JSON</span>
+            <textarea id="pushJson" placeholder="{ ... }"></textarea>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <button id="savePushBtn" class="btn" type="button">Сохранить</button>
+            <span id="pushStatus" class="muted"></span>
+          </div>
+          <div id="pushResult"></div>
+        </div>
+      </section>
+
+      <section id="tab-console" class="tab-panel hidden">
+        <div class="panel-head"><div class="grow"><h1>API-консоль</h1><p>Прямой вызов любого endpoint с текущим токеном. Ответ показывается полностью.</p></div></div>
+        <div class="card">
+          <div class="row">
+            <label class="field"><span>base</span>
+              <select id="consoleBase">
+                <option value="legacy">legacy (api-v2/legacy)</option>
+                <option value="api">api (api-v2)</option>
+                <option value="reactions">reactions</option>
+                <option value="analytics">analytics</option>
+                <option value="main">main (postikana)</option>
+              </select>
+            </label>
+            <label class="field"><span>method</span>
+              <select id="consoleMethod">
+                <option>GET</option>
+                <option selected>POST</option>
+                <option>PUT</option>
+                <option>PATCH</option>
+                <option>DELETE</option>
+              </select>
+            </label>
+            <label class="field grow"><span>endpoint</span><input id="consolePath" type="text" value="/person"></label>
+            <button id="consoleSendBtn" class="btn primary" type="button">Отправить</button>
+          </div>
+          <div class="field" style="margin-top:12px">
+            <span>JSON body</span>
+            <textarea id="consoleBody">{}</textarea>
+          </div>
+          <div id="consoleResult"></div>
+        </div>
+      </section>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const VERSION = '7.6.8';
+  const state = {
+    person: null,
+    roles: [],
+    selectedStudentId: null,
+    premiumOverride: localStorage.getItem('mkool.premiumOverride') === '1',
+    results: {},
+    journal: {
+      loaded: false,
+      loading: false,
+      grades: [],
+      details: {},
+      view: 'subjects',
+      subject: 'all',
+      term: 'all',
+      selectedSubject: null,
+      gradesheetStatus: null,
+    },
+    externalTt: {
+      loadedFor: null,
+      loading: false,
+    },
+    calc: {
+      grades: [2, 3, 3],
+      target: 4,
+      threshold: 3.5,
+      remaining: 2,
+    },
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const pad = (n) => String(n).padStart(2, '0');
+  const fmtDate = (date) => `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`;
+  const isoDate = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const today = new Date();
+
+  async function post(url, body) {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+    const text = await response.text();
+    try { return JSON.parse(text); } catch { return { error: text || `HTTP ${response.status}` }; }
+  }
+
+  const proxy = (base, method, endpoint, payload) => post('/api/proxy', { base, method, endpoint, payload });
+  const common = (personId) => post('/api/common', personId === undefined ? {} : { personId });
+
+  function studentKey(role) {
+    return role?.studentId ?? role?.student_id ?? role?.id ?? role?.myRoleId ?? null;
+  }
+  function roleKey(role) {
+    return role?.myRoleId ?? role?.my_role_id ?? role?.roleId ?? role?.role_id ?? role?.id ?? role?.studentId ?? null;
+  }
+  function schoolKey(role) {
+    return role?.schoolId ?? role?.school_id ?? null;
+  }
+  function personKey(role) {
+    return role?.personId ?? role?.person_id ?? state.person?.id ?? null;
+  }
+  function currentRole() {
+    const id = state.selectedStudentId;
+    return state.roles.find((role) => String(studentKey(role)) === String(id)) || state.roles[0] || null;
+  }
+  function roleName(role) {
+    if (!role) return 'Роль не найдена';
+    const parts = [role.firstName, role.lastName].filter(Boolean).join(' ');
+    return role.studentName || role.name || role.fullName || role.personName || parts || `Роль ${studentKey(role) ?? ''}`;
+  }
+
+  function setStatus(on, text) {
+    $('statusDot').className = `dot ${on ? 'on' : 'off'}`;
+    $('statusText').textContent = text;
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('mkool.theme', theme);
+    const button = document.getElementById('themeBtn');
+    if (button) {
+      button.textContent = theme === 'oled' ? 'Тема: OLED' : theme === 'dark' ? 'Тема: тёмная' : 'Тема: светлая';
+    }
+  }
+  applyTheme(localStorage.getItem('mkool.theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+
+  function jsonBlock(value, open = false) {
+    const details = el('details', 'json-wrap');
+    details.open = open;
+    details.append(el('summary', null, 'JSON'));
+    const pre = el('pre', 'json');
+    pre.textContent = JSON.stringify(value, null, 2);
+    details.append(pre);
+    return details;
+  }
+
+  function resultBar(container, result) {
+    const bar = el('div', 'result-bar');
+    const status = Number(result?.status || 0);
+    const ok = Boolean(result?.ok);
+    bar.append(el('span', `pill ${ok ? 'ok' : 'err'}`, status ? `HTTP ${status}` : 'СЕТЬ'));
+    if (result?.error) bar.append(el('span', 'error-text', result.error));
+    container.append(bar);
+  }
+
+  function extractItems(data) {
+    if (Array.isArray(data)) return data;
+    if (!data || typeof data !== 'object') return null;
+    const keys = ['eventList', 'data', 'items', 'list', 'feed', 'statistics', 'subjectsList', 'absences', 'roles'];
+    for (const key of keys) {
+      if (Array.isArray(data[key])) return data[key];
+    }
+    return null;
+  }
+
+  const SKIP_KEYS = new Set(['avatar', 'userProfileImgFn', 'checksum', 'roles']);
+  const TITLE_KEYS = ['title', 'name', 'subjectName', 'subject', 'topic', 'heading', 'studentName', 'fullName'];
+  const TEXT_KEYS = ['description', 'content', 'text', 'message', 'body', 'summary', 'comment'];
+
+  function pickTitle(item) {
+    for (const key of TITLE_KEYS) {
+      const value = item?.[key];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+      if (typeof value === 'number') return String(value);
+    }
+    return null;
+  }
+
+  function pickText(item) {
+    for (const key of TEXT_KEYS) {
+      const value = item?.[key];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+    return null;
+  }
+
+  function renderList(container, items, options = {}) {
+    const shown = items.slice(0, 100);
+    container.append(el('div', 'muted', `${items.length} записей${items.length > shown.length ? ', показаны первые 100' : ''}`));
+    const list = el('div', 'items');
+    list.style.marginTop = '8px';
+    for (const item of shown) {
+      if (!item || typeof item !== 'object') {
+        list.append(el('div', 'item', String(item)));
+        continue;
+      }
+      const card = el('div', 'item');
+      const head = el('div', 'item-head');
+      const main = el('div', 'grow');
+      main.append(el('div', 'item-title', pickTitle(item) || `Запись ${item.id ?? ''}`.trim()));
+      const text = pickText(item);
+      if (text) main.append(el('div', 'item-body', text.length > 400 ? `${text.slice(0, 400)}…` : text));
+      head.append(main);
+
+      if (options.action) {
+        const action = options.action(item);
+        if (action) {
+          const actions = el('div', 'item-actions');
+          const button = el('button', 'btn small', action.label);
+          button.type = 'button';
+          button.addEventListener('click', action.onClick);
+          actions.append(button);
+          head.append(actions);
+        }
+      }
+      card.append(head);
+
+      const entries = Object.entries(item)
+        .filter(([key, value]) => !SKIP_KEYS.has(key) && value !== null && value !== undefined && ['string', 'number', 'boolean'].includes(typeof value))
+        .slice(0, 10);
+      if (entries.length) {
+        const dl = el('dl');
+        for (const [key, value] of entries) {
+          dl.append(el('dt', null, key));
+          const dd = el('dd');
+          const stringValue = String(value);
+          dd.textContent = stringValue.length > 220 ? `${stringValue.slice(0, 220)}…` : stringValue;
+          dl.append(dd);
+        }
+        card.append(dl);
+      }
+      card.append(jsonBlock(item));
+      list.append(card);
+    }
+    container.append(list);
+  }
+
+  function renderResult(container, result, options = {}) {
+    container.innerHTML = '';
+    resultBar(container, result);
+    if (!result || result.data === undefined || result.data === null) {
+      if (result?.error) container.append(el('div', 'error-text', result.error));
+      return;
+    }
+    const items = options.list ? extractItems(result.data) : null;
+    if (items && items.length) {
+      renderList(container, items, options);
+    } else {
+      container.append(jsonBlock(result.data, options.openJson !== false));
+    }
+  }
+
+  function requireRole(container) {
+    const role = currentRole();
+    if (!role) {
+      container.innerHTML = '';
+      container.append(el('div', 'error-text', 'Сначала загрузите профиль и выберите роль.'));
+      return null;
+    }
+    return role;
+  }
+
+  function renderPersonSummary() {
+    const box = $('personSummary');
+    box.innerHTML = '';
+    const person = state.person;
+    if (!person) {
+      box.append(el('div', 'muted', 'Профиль ещё не загружен.'));
+      return;
+    }
+    const dl = el('dl', 'kv');
+    const entries = [
+      ['person.id', person.id],
+      ['person.name', person.name || [person.firstName, person.lastName].filter(Boolean).join(' ')],
+      ['person.email', person.email],
+      ['roles', state.roles.length],
+      ['selectedStudentId', state.selectedStudentId],
+      ['schoolId', schoolKey(currentRole())],
+      ['myRoleId', roleKey(currentRole())],
+      ['mKoolActivated', currentRole()?.mKoolActivated],
+    ];
+    for (const [key, value] of entries) {
+      if (value === undefined || value === null || value === '') continue;
+      dl.append(el('dt', null, key));
+      dl.append(el('dd', null, String(value)));
+    }
+    box.append(dl);
+    renderPremiumSummary();
+    if (state.roles.length) {
+      const list = el('div', 'items');
+      list.style.marginTop = '12px';
+      for (const role of state.roles) {
+        const card = el('div', 'item');
+        card.append(el('div', 'item-title', roleName(role)));
+        const info = el('div', 'item-body');
+        info.textContent = `studentId: ${studentKey(role) ?? '—'} · myRoleId: ${roleKey(role) ?? '—'} · schoolId: ${schoolKey(role) ?? '—'} · personId: ${personKey(role) ?? '—'}`;
+        card.append(info);
+        card.append(jsonBlock(role));
+        list.append(card);
+      }
+      box.append(list);
+    }
+  }
+
+  function fillRoleSelect() {
+    const select = $('roleSelect');
+    select.innerHTML = '';
+    for (const role of state.roles) {
+      const option = document.createElement('option');
+      option.value = String(studentKey(role));
+      option.textContent = `${roleName(role)} · school ${schoolKey(role) ?? '—'}`;
+      select.append(option);
+    }
+    if (state.selectedStudentId !== null) select.value = String(state.selectedStudentId);
+    $('roleInfo').textContent = state.roles.length
+      ? `studentId ${studentKey(currentRole()) ?? '—'} · myRoleId ${roleKey(currentRole()) ?? '—'} · ${rolePremium(currentRole()) ? 'Premium' : 'Free'}`
+      : 'Роли не найдены';
+  }
+
+  function rolePremium(role) {
+    return Boolean(role?.mKoolActivated || state.premiumOverride);
+  }
+
+  function renderPremiumSummary() {
+    const box = $('premiumSummary');
+    box.innerHTML = '';
+    $('premiumOverride').checked = state.premiumOverride;
+    if (!state.roles.length) {
+      box.append(el('div', 'muted', 'Роли не загружены.'));
+      return;
+    }
+    const dl = el('dl', 'kv');
+    for (const role of state.roles) {
+      const native = Boolean(role?.mKoolActivated);
+      const effective = rolePremium(role);
+      dl.append(el('dt', null, roleName(role)));
+      dl.append(el('dd', null, `mKoolActivated: ${native} · в клиенте: ${effective ? 'Premium' : 'Free'}`));
+    }
+    box.append(dl);
+  }
+
+  function updateRoleDefaults() {
+    const role = currentRole();
+    if (!role) return;
+    if (!$('eventsSchool').value) $('eventsSchool').value = schoolKey(role) ?? '';
+    if (!$('consentsUser').value) $('consentsUser').value = personKey(role) ?? '';
+    if (!$('consentsSchool').value) $('consentsSchool').value = schoolKey(role) ?? '';
+    if (!$('statPerson').value) $('statPerson').value = personKey(role) ?? '';
+    if (!$('statStudent').value) $('statStudent').value = studentKey(role) ?? '';
+    $('extUrl').value = role.timetableUrl || '';
+    ensureExtClassOption(localStorage.getItem('mkool.extClass') || '9B');
+  }
+
+  function selectRole(value) {
+    state.selectedStudentId = value;
+    localStorage.setItem('mkool.studentId', String(value));
+    fillRoleSelect();
+    updateRoleDefaults();
+    renderPremiumSummary();
+    $('overviewResult').innerHTML = '';
+    renderPersonSummary();
+    resetJournal();
+    state.externalTt.loadedFor = null;
+    const activeTab = document.querySelector('#nav button.active')?.dataset.tab;
+    if (activeTab === 'journal') loadJournal();
+    if (activeTab === 'timetable') loadExternalTimetable();
+  }
+
+  async function sendDisableAds(value) {
+    const container = $('premiumResult');
+    container.innerHTML = '';
+    container.append(el('div', 'muted', `POST /legacy/disable-advertisements { disable_advertisements: ${value} }…`));
+    const result = await proxy('legacy', 'POST', '/disable-advertisements', { version: VERSION, disable_advertisements: value });
+    renderResult(container, result, { list: false, openJson: true });
+  }
+
+  async function loadGradeStats() {
+    const container = $('premiumResult');
+    const person = $('statPerson').value.trim();
+    const student = $('statStudent').value.trim();
+    const grade = $('statGrade').value.trim();
+    if (!person || !student || !grade) {
+      container.innerHTML = '';
+      container.append(el('div', 'error-text', 'Укажите personId, studentId и gradeId'));
+      return;
+    }
+    const endpoint = `/user/${encodeURIComponent(person)}/class/${encodeURIComponent(student)}/grade/${encodeURIComponent(grade)}/details`;
+    container.innerHTML = '';
+    container.append(el('div', 'muted', `GET analytics${endpoint}…`));
+    const result = await proxy('analytics', 'GET', endpoint);
+    renderResult(container, result, { list: false, openJson: true });
+  }
+
+  async function bootstrapPerson() {
+    setStatus(true, 'загрузка профиля');
+    const body = await common();
+    const result = await proxy('legacy', 'POST', '/person', body);
+    if (!result.ok) {
+      setStatus(false, 'профиль не загружен');
+      renderResult($('overviewResult'), result);
+      return;
+    }
+    state.person = result.data;
+    state.roles = Array.isArray(result.data?.roles) ? result.data.roles : (Array.isArray(result.data?.data?.roles) ? result.data.data.roles : []);
+    const saved = localStorage.getItem('mkool.studentId');
+    const savedRole = state.roles.find((role) => String(studentKey(role)) === String(saved));
+    state.selectedStudentId = studentKey(savedRole || state.roles[0] || {});
+    fillRoleSelect();
+    updateRoleDefaults();
+    renderPersonSummary();
+    setStatus(true, `${state.roles.length} рол.`);
+    $('overviewResult').innerHTML = '';
+    $('overviewResult').append(jsonBlock(result.data));
+  }
+
+  async function showLogin() {
+    $('appView').classList.add('hidden');
+    $('loginView').classList.remove('hidden');
+    setStatus(false, 'не авторизован');
+    await prepareAuthLink();
+  }
+
+  async function prepareAuthLink() {
+    $('loginError').textContent = '';
+    $('authLink').removeAttribute('href');
+    $('authLink').textContent = 'Готовим ссылку…';
+    const result = await post('/api/auth/start', {});
+    if (result.url) {
+      $('authLink').href = result.url;
+      $('authLink').textContent = 'Открыть страницу входа';
+    } else {
+      $('authLink').textContent = 'Не удалось создать ссылку';
+      $('loginError').textContent = result.error || 'Ошибка';
+    }
+  }
+
+  async function completeLogin() {
+    const callback = $('callbackInput').value.trim();
+    if (!callback) {
+      $('loginError').textContent = 'Вставьте callback URL или code';
+      return;
+    }
+    $('completeLoginBtn').disabled = true;
+    $('loginError').textContent = '';
+    try {
+      const result = await post('/api/auth/complete', { callback });
+      if (result.ok) {
+        $('callbackInput').value = '';
+        await startApp();
+      } else {
+        $('loginError').textContent = result.error || 'Не удалось завершить вход';
+      }
+    } finally {
+      $('completeLoginBtn').disabled = false;
+    }
+  }
+
+  async function startApp() {
+    $('loginView').classList.add('hidden');
+    $('appView').classList.remove('hidden');
+    setStatus(true, 'авторизован');
+    await bootstrapPerson();
+  }
+
+  function showTab(name) {
+    for (const panel of document.querySelectorAll('.tab-panel')) {
+      panel.classList.toggle('hidden', panel.id !== `tab-${name}`);
+    }
+    for (const button of document.querySelectorAll('#nav button')) {
+      button.classList.toggle('active', button.dataset.tab === name);
+    }
+    if (name === 'journal' && state.roles.length && !state.journal.loaded && !state.journal.loading) {
+      loadJournal();
+    }
+    if (name === 'timetable' && currentRole()?.timetableUrl && !state.externalTt.loading) {
+      const klass = $('extClass').value || '';
+      if (state.externalTt.loadedFor !== klass) loadExternalTimetable();
+    }
+    if (name === 'calc') {
+      fillCalcSubjects();
+      renderCalc();
+    }
+  }
+
+  function dateInputs(startId, endId, start, end) {
+    $(startId).value = isoDate(start);
+    $(endId).value = isoDate(end);
+  }
+
+  function readRange(startId, endId) {
+    const start = new Date($(startId).value);
+    const end = new Date($(endId).value);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+    return { start, end };
+  }
+
+  async function loadPersonEndpoint(path, method = 'GET', payload) {
+    const container = $('overviewResult');
+    container.innerHTML = '';
+    container.append(el('div', 'muted', `${method} ${path}…`));
+    const result = await proxy('api', method, path, payload);
+    renderResult(container, result, { list: true, openJson: false });
+  }
+
+  async function loadFeed() {
+    const container = $('feedResult');
+    const role = requireRole(container);
+    if (!role) return;
+    const sid = studentKey(role);
+    container.innerHTML = '';
+    container.append(el('div', 'muted', 'POST /legacy/feed/' + sid + '…'));
+    const result = await proxy('legacy', 'POST', `/feed/${sid}`, { version: VERSION });
+    renderResult(container, result, { list: true, openJson: false });
+  }
+
+  const GRADE_TYPE_LABELS = {
+    1: 'Урок',
+    2: 'Триместр',
+    3: 'Экзамен',
+    4: 'Годовая',
+    5: 'Задание',
+    6: 'Поведение (курс)',
+    7: 'Прилежание (курс)',
+    8: 'Поведение (триместр)',
+    9: 'Прилежание (триместр)',
+    10: 'Поведение (год)',
+    11: 'Прилежание (год)',
+    12: 'Выпускная',
+    13: 'Поведение (итог)',
+    14: 'Прилежание (итог)',
+    15: 'Курс',
+    16: 'Прочее',
+    17: 'Госэкзамен',
+    18: 'Экзамен за триместр',
+  };
+
+  function parseEkoolDate(value) {
+    if (!value) return null;
+    const match = String(value).match(/^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
+    if (!match) return null;
+    const [, dd, mm, yyyy, hh = '00', mi = '00'] = match;
+    return new Date(Number(yyyy), Number(mm) - 1, Number(dd), Number(hh), Number(mi));
+  }
+
+  function gradeClass(abbr) {
+    const value = String(abbr ?? '').trim();
+    if (/^[1-5]$/.test(value)) return `g${value}`;
+    return 'gx';
+  }
+
+  function gradeTypeLabel(grade) {
+    if (grade.gradeTypeId === 5 && (grade.test || grade.isTest)) return 'Контрольная';
+    return GRADE_TYPE_LABELS[grade.gradeTypeId] || 'Оценка';
+  }
+
+  function numericGrade(grade) {
+    const value = String(grade.abbr ?? '').trim();
+    if (!/^[1-5]$/.test(value)) return null;
+    return Number(value);
+  }
+
+  function averageOf(grades) {
+    const numbers = grades.map(numericGrade).filter((value) => value !== null);
+    if (!numbers.length) return null;
+    const avg = numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
+    return avg.toFixed(2);
+  }
+
+  function resetJournal() {
+    state.journal.loaded = false;
+    state.journal.grades = [];
+    state.journal.details = {};
+    state.journal.subject = 'all';
+    state.journal.term = 'all';
+    state.journal.selectedSubject = null;
+    $('journalSummary').innerHTML = '';
+    $('journalNotice').innerHTML = '';
+    $('journalResult').innerHTML = '';
+    $('journalMeta').textContent = 'Загрузите дневник.';
+    if ($('calcSubject')) fillCalcSubjects();
+  }
+
+  function prepareJournalFilters() {
+    const subjectSelect = $('journalSubject');
+    const termSelect = $('journalTerm');
+    const subjects = [...new Set(state.journal.grades.map((grade) => grade._subject))].sort((a, b) => a.localeCompare(b, 'ru'));
+    const terms = [...new Set(state.journal.grades.map((grade) => grade._term))].sort((a, b) => a.localeCompare(b, 'ru'));
+    subjectSelect.innerHTML = '<option value="all">Все предметы</option>';
+    for (const subject of subjects) {
+      const option = document.createElement('option');
+      option.value = subject;
+      option.textContent = subject;
+      subjectSelect.append(option);
+    }
+    termSelect.innerHTML = '<option value="all">Весь доступный</option>';
+    for (const term of terms) {
+      const option = document.createElement('option');
+      option.value = term;
+      option.textContent = term;
+      termSelect.append(option);
+    }
+    if (!subjects.includes(state.journal.subject)) state.journal.subject = 'all';
+    if (!terms.includes(state.journal.term)) state.journal.term = 'all';
+    subjectSelect.value = state.journal.subject;
+    termSelect.value = state.journal.term;
+  }
+
+  function journalDetailBox(grade, container) {
+    const wrap = el('div');
+    const button = el('button', 'btn small', 'Детали');
+    button.type = 'button';
+    button.addEventListener('click', () => toggleJournalDetail(grade, wrap, button));
+    container.append(wrap);
+    return { wrap, button };
+  }
+
+  function renderDetailContent(box, data) {
+    box.innerHTML = '';
+    const db = data?.dbGrade || data?.lastEvent || {};
+    const rows = [
+      ['Тема / работа', db.journalEventName || data?.lastEvent?.journalEventName],
+      ['Дата урока', db.lessonDate],
+      ['Комментарий', db.textContent],
+      ['Учитель', db.authorName || data?.lastEvent?.authorName],
+      ['Добавлено', db.lastModified || data?.lastEvent?.lastModified],
+      ['Тип', gradeTypeLabel(db)],
+    ].filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== '');
+    if (rows.length) {
+      const dl = el('dl');
+      for (const [key, value] of rows) {
+        dl.append(el('dt', null, key));
+        dl.append(el('dd', null, String(value)));
+      }
+      box.append(dl);
+    } else {
+      box.append(el('div', 'muted', 'Дополнительных полей нет.'));
+    }
+    const previous = Array.isArray(data?.previousEvents) ? data.previousEvents : [];
+    if (previous.length) {
+      const history = el('div');
+      history.style.marginTop = '8px';
+      history.append(el('div', 'grade-extra-title', `История изменений (${previous.length})`));
+      for (const event of previous) {
+        history.append(el('div', 'muted', `${event.lastModified || '—'} · ${event.abbr || ''} ${event.textContent || ''}`.trim()));
+      }
+      box.append(history);
+    }
+    const details = el('details', 'json-wrap');
+    details.append(el('summary', null, 'JSON'));
+    const pre = el('pre', 'json');
+    pre.textContent = JSON.stringify(data, null, 2);
+    details.append(pre);
+    box.append(details);
+  }
+
+  async function toggleJournalDetail(grade, wrap, button) {
+    if (wrap.dataset.open === '1') {
+      wrap.dataset.open = '0';
+      wrap.innerHTML = '';
+      button.textContent = 'Детали';
+      return;
+    }
+    const role = currentRole();
+    if (!role) return;
+    wrap.dataset.open = '1';
+    button.textContent = 'Скрыть';
+    const box = el('div', 'grade-extra');
+    wrap.innerHTML = '';
+    wrap.append(box);
+    const cached = state.journal.details[grade.id];
+    if (cached) {
+      renderDetailContent(box, cached);
+      return;
+    }
+    box.append(el('div', 'muted', 'Загрузка деталей…'));
+    const sid = studentKey(role);
+    const result = await proxy('legacy', 'POST', `/feeditem/${sid}/${grade.id}`, { version: VERSION, itemType: 1 });
+    if (!result.ok) {
+      box.innerHTML = '';
+      box.append(el('div', 'error-text', result.error || `HTTP ${result.status}`));
+      return;
+    }
+    state.journal.details[grade.id] = result.data;
+    renderDetailContent(box, result.data);
+  }
+
+  async function mergeJournalArchive(studentId, feedGrades) {
+    try {
+      const savedResponse = await fetch(`/api/journal/archive?studentId=${encodeURIComponent(studentId)}`);
+      const saved = await savedResponse.json();
+      const map = new Map();
+      for (const grade of Array.isArray(saved.grades) ? saved.grades : []) {
+        if (grade && grade.id !== undefined && grade.id !== null) map.set(String(grade.id), grade);
+      }
+      for (const grade of feedGrades) {
+        if (grade && grade.id !== undefined && grade.id !== null) map.set(String(grade.id), grade);
+      }
+      const merged = [...map.values()];
+      await post('/api/journal/archive', { studentId, grades: merged });
+      return merged;
+    } catch {
+      return feedGrades;
+    }
+  }
+
+  function journalGradeRow(grade, options = {}) {
+    const row = el('div', 'grade-row');
+    const badge = el('div', `grade-badge ${gradeClass(grade.abbr)}`, String(grade.abbr ?? '—'));
+    row.append(badge);
+    const main = el('div', 'grade-main');
+    const titleLine = el('div', 'grade-title-line');
+    if (options.showSubject) titleLine.append(el('span', 'grade-subject', grade._subject));
+    titleLine.append(el('span', 'grade-type', grade._type));
+    if (grade.amendment) titleLine.append(el('span', 'pill warn', 'исправлено'));
+    main.append(titleLine);
+    if (grade.textContent) main.append(el('div', 'grade-note', String(grade.textContent)));
+    const meta = el('div', 'grade-meta');
+    const dateText = grade.lastModified ? String(grade.lastModified) : '—';
+    meta.append(el('span', null, dateText));
+    if (grade.authorName) meta.append(el('span', null, grade.authorName));
+    if (grade.termName) meta.append(el('span', null, grade.termName));
+    main.append(meta);
+    const detail = journalDetailBox(grade, main);
+    row.append(main);
+    const actions = el('div', 'item-actions');
+    actions.append(detail.button);
+    row.append(actions);
+    return row;
+  }
+
+  function renderJournal() {
+    const summaryBox = $('journalSummary');
+    const noticeBox = $('journalNotice');
+    const container = $('journalResult');
+    const meta = $('journalMeta');
+    summaryBox.innerHTML = '';
+    noticeBox.innerHTML = '';
+    container.innerHTML = '';
+
+    const sheet = state.journal.gradesheetStatus;
+    if (sheet && !sheet.ok) {
+      const text = typeof sheet.data === 'string' ? sheet.data : (sheet.data?.raw || sheet.data?.message || '');
+      const notice = el('div', 'notice warn');
+      notice.style.marginBottom = '12px';
+      notice.textContent = `Полный журнал /gradesheet сервер не отдаёт: HTTP ${sheet.status}${text ? ` «${String(text).slice(0, 120)}»` : ''}. Поэтому дневник собран из оценок, которые eKool отдаёт в ленте за доступный период.`;
+      noticeBox.append(notice);
+    }
+
+    const all = state.journal.grades;
+    const filtered = all.filter((grade) => {
+      if (state.journal.subject !== 'all' && grade._subject !== state.journal.subject) return false;
+      if (state.journal.term !== 'all' && grade._term !== state.journal.term) return false;
+      return true;
+    });
+
+    if (!all.length) {
+      meta.textContent = 'В ленте пока нет оценок.';
+      container.append(el('div', 'muted', 'Попробуйте обновить позже — оценки появляются в ленте после публикации учителем.'));
+      return;
+    }
+
+    const sortedDates = all.map((g) => g._date).filter(Boolean).sort((a, b) => a - b);
+    const periodText = sortedDates.length
+      ? `${fmtDate(sortedDates[0])} — ${fmtDate(sortedDates[sortedDates.length - 1])}`
+      : 'период неизвестен';
+    meta.textContent = `Показано ${filtered.length} из ${all.length} · лента + локальный архив · период: ${periodText}`;
+
+    const avg = averageOf(filtered);
+    const subjects = new Set(filtered.map((g) => g._subject));
+    const tests = filtered.filter((g) => g.test || g.isTest).length;
+    const tiles = [
+      [avg ?? '—', 'Средний балл (1–5)'],
+      [String(filtered.length), 'Оценок по фильтру'],
+      [String(subjects.size), 'Предметов'],
+      [String(tests), 'Контрольных работ'],
+    ];
+    const summary = el('div', 'journal-summary');
+    for (const [value, label] of tiles) {
+      const tile = el('div', 'stat-tile');
+      tile.append(el('div', 'stat-value', value));
+      tile.append(el('div', 'stat-label', label));
+      summary.append(tile);
+    }
+    summaryBox.append(summary);
+
+    const distribution = {};
+    for (const grade of filtered) {
+      const n = numericGrade(grade);
+      if (n !== null) distribution[n] = (distribution[n] || 0) + 1;
+    }
+    const maxCount = Math.max(1, ...Object.values(distribution));
+    const dist = el('div');
+    const distTitle = el('div', 'label', 'Распределение оценок');
+    dist.append(distTitle);
+    for (const mark of [5, 4, 3, 2, 1]) {
+      const count = distribution[mark] || 0;
+      const row = el('div', 'dist-row');
+      row.append(el('span', null, String(mark)));
+      const bar = el('div', 'dist-bar');
+      const fill = el('span');
+      fill.style.width = `${Math.round((count / maxCount) * 100)}%`;
+      bar.append(fill);
+      row.append(bar);
+      row.append(el('span', null, String(count)));
+      dist.append(row);
+    }
+    summaryBox.append(dist);
+
+    if (!filtered.length) {
+      container.append(el('div', 'muted', 'По выбранным фильтрам оценок нет.'));
+      return;
+    }
+
+    if (state.journal.view === 'subjects' && state.journal.selectedSubject) {
+      const subject = state.journal.selectedSubject;
+      const subjectGrades = all.filter((grade) => {
+        if (grade._subject !== subject) return false;
+        if (state.journal.term !== 'all' && grade._term !== state.journal.term) return false;
+        return true;
+      });
+      if (subjectGrades.length) {
+        meta.textContent = `Предмет: ${subject} · ${subjectGrades.length} оценок · период: ${periodText}`;
+        renderSubjectDetail(container, subject, subjectGrades);
+        return;
+      }
+      state.journal.selectedSubject = null;
+    }
+
+    if (state.journal.view === 'dates') {
+      const byDate = new Map();
+      for (const grade of filtered) {
+        const key = grade._date ? fmtDate(grade._date) : 'Без даты';
+        if (!byDate.has(key)) byDate.set(key, []);
+        byDate.get(key).push(grade);
+      }
+      const list = el('div', 'journal-list');
+      for (const [dateKey, grades] of byDate) {
+        const card = el('div', 'subject-card');
+        const head = el('div', 'subject-head');
+        const headMain = el('div');
+        headMain.append(el('div', 'subject-name', dateKey));
+        headMain.append(el('div', 'subject-meta', `${grades.length} оценок`));
+        head.append(headMain);
+        const avgDay = averageOf(grades);
+        if (avgDay) head.append(el('div', 'subject-avg', `ср. ${avgDay}`));
+        card.append(head);
+        for (const grade of grades) card.append(journalGradeRow(grade, { showSubject: true }));
+        list.append(card);
+      }
+      container.append(list);
+      return;
+    }
+
+    const bySubject = new Map();
+    for (const grade of filtered) {
+      if (!bySubject.has(grade._subject)) bySubject.set(grade._subject, []);
+      bySubject.get(grade._subject).push(grade);
+    }
+    const subjectsSorted = [...bySubject.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ru'));
+    const list = el('div', 'journal-list');
+    for (const [subject, grades] of subjectsSorted) {
+      const card = el('div', 'subject-card');
+      const head = el('div', 'subject-head clickable');
+      const headMain = el('div');
+      headMain.append(el('div', 'subject-name', subject));
+      const testCount = grades.filter((g) => g.test || g.isTest).length;
+      headMain.append(el('div', 'subject-meta', `${grades.length} оценок${testCount ? ` · ${testCount} контр.` : ''}`));
+      head.append(headMain);
+      const avgSubject = averageOf(grades);
+      if (avgSubject) head.append(el('div', 'subject-avg', `ср. ${avgSubject}`));
+      const openButton = el('button', 'btn small', 'Открыть');
+      openButton.type = 'button';
+      const openSubject = () => {
+        state.journal.selectedSubject = subject;
+        renderJournal();
+      };
+      head.addEventListener('click', (event) => {
+        if (event.target.closest('button')) return;
+        openSubject();
+      });
+      openButton.addEventListener('click', openSubject);
+      head.append(openButton);
+      card.append(head);
+      for (const grade of grades) card.append(journalGradeRow(grade));
+      list.append(card);
+    }
+    container.append(list);
+  }
+
+  function openCalcForSubject(grades) {
+    const numeric = grades.map((grade) => numericGrade(grade)).filter((value) => value !== null);
+    state.calc.grades = numeric;
+    saveCalcState();
+    showTab('calc');
+    fillCalcSubjects();
+    renderCalc();
+  }
+
+  function renderSubjectDetail(container, subject, grades) {
+    const top = el('div', 'subject-detail-top');
+    const back = el('button', 'btn small', '← Все предметы');
+    back.type = 'button';
+    back.addEventListener('click', () => {
+      state.journal.selectedSubject = null;
+      renderJournal();
+    });
+    top.append(back);
+    top.append(el('div', 'spacer'));
+    const calcButton = el('button', 'btn primary', 'Калькулятор оценок');
+    calcButton.type = 'button';
+    calcButton.addEventListener('click', () => openCalcForSubject(grades));
+    top.append(calcButton);
+    container.append(top);
+
+    const card = el('div', 'subject-card');
+    const head = el('div', 'subject-head');
+    const headMain = el('div');
+    headMain.append(el('div', 'subject-name', subject));
+    const testCount = grades.filter((grade) => grade.test || grade.isTest).length;
+    headMain.append(el('div', 'subject-meta', `${grades.length} оценок${testCount ? ` · ${testCount} контр.` : ''}`));
+    head.append(headMain);
+    const avgSubject = averageOf(grades);
+    if (avgSubject) head.append(el('div', 'subject-avg', `ср. ${avgSubject}`));
+    card.append(head);
+    for (const grade of grades) card.append(journalGradeRow(grade));
+    container.append(card);
+  }
+
+  async function loadJournal() {
+    const role = currentRole();
+    const container = $('journalResult');
+    if (!role) {
+      container.innerHTML = '';
+      container.append(el('div', 'error-text', 'Сначала загрузите профиль и выберите роль.'));
+      return;
+    }
+    if (state.journal.loading) return;
+    state.journal.loading = true;
+    $('reloadJournalBtn').disabled = true;
+    const sid = studentKey(role);
+    $('journalSummary').innerHTML = '';
+    $('journalNotice').innerHTML = '';
+    container.innerHTML = '';
+    container.append(el('div', 'muted', `POST /legacy/feed/${sid} и /gradesheet/${sid}…`));
+    $('journalMeta').textContent = 'Загрузка…';
+    try {
+      const [feedResult, sheetResult] = await Promise.all([
+        proxy('legacy', 'POST', `/feed/${sid}`, { version: VERSION }),
+        proxy('legacy', 'POST', `/gradesheet/${sid}`, { version: VERSION }),
+      ]);
+      state.journal.gradesheetStatus = { ok: sheetResult.ok, status: sheetResult.status, data: sheetResult.data };
+      if (!feedResult.ok) {
+        container.innerHTML = '';
+        resultBar(container, feedResult);
+        container.append(jsonBlock(feedResult.data || feedResult.error, true));
+        $('journalMeta').textContent = 'Не удалось загрузить ленту.';
+        return;
+      }
+      const items = extractItems(feedResult.data) || [];
+      const feedGrades = items.filter((item) => item && item.itemType === 1);
+      const mergedGrades = await mergeJournalArchive(String(sid), feedGrades);
+      const grades = mergedGrades
+        .map((item) => ({
+          ...item,
+          _subject: item.subjectName || 'Без предмета',
+          _date: parseEkoolDate(item.lastModified),
+          _term: item.termName || 'Текущий триместр',
+          _type: gradeTypeLabel(item),
+        }))
+        .sort((a, b) => (b._date?.getTime() || 0) - (a._date?.getTime() || 0));
+      state.journal.grades = grades;
+      state.journal.details = {};
+      state.journal.selectedSubject = null;
+      state.journal.loaded = true;
+      prepareJournalFilters();
+      fillCalcSubjects();
+      renderJournal();
+    } catch (error) {
+      container.innerHTML = '';
+      container.append(el('div', 'error-text', error.message || String(error)));
+    } finally {
+      state.journal.loading = false;
+      $('reloadJournalBtn').disabled = false;
+    }
+  }
+
+  async function loadTasks() {
+    const container = $('tasksResult');
+    const role = requireRole(container);
+    if (!role) return;
+    const sid = studentKey(role);
+    const mode = document.querySelector('#tasksMode button.active')?.dataset.value || 'range';
+    let result;
+    if (mode === 'range') {
+      const range = readRange('tasksStart', 'tasksEnd');
+      if (!range) { container.innerHTML = ''; container.append(el('div', 'error-text', 'Укажите даты')); return; }
+      const endpoint = `/todolist/${sid}/${fmtDate(range.start)}/${fmtDate(range.end)}`;
+      container.innerHTML = '';
+      container.append(el('div', 'muted', `POST /legacy${endpoint}…`));
+      result = await proxy('legacy', 'POST', endpoint, { version: VERSION });
+    } else {
+      const endpoint = `/paginated/todolist/${sid}`;
+      container.innerHTML = '';
+      container.append(el('div', 'muted', `POST /legacy${endpoint}…`));
+      result = await proxy('legacy', 'POST', endpoint, { version: VERSION, direction: 'next', page: 1, per_page: 50 });
+    }
+    renderResult(container, result, { list: true, openJson: false });
+  }
+
+  const UNTIS_DAY_RU = {
+    Esmaspäev: 'Пн', Teisipäev: 'Вт', Kolmapäev: 'Ср', Neljapäev: 'Чт', Reede: 'Пт', Laupäev: 'Сб', Pühapäev: 'Вс',
+  };
+  const UNTIS_DAY_RU_FULL = {
+    Esmaspäev: 'Понедельник', Teisipäev: 'Вторник', Kolmapäev: 'Среда', Neljapäev: 'Четверг', Reede: 'Пятница', Laupäev: 'Суббота', Pühapäev: 'Воскресенье',
+  };
+
+  function ensureExtClassOption(value) {
+    const select = $('extClass');
+    const cls = String(value || '9B');
+    if (![...select.options].some((option) => option.value === cls)) {
+      const option = document.createElement('option');
+      option.value = cls;
+      option.textContent = cls;
+      select.append(option);
+    }
+    select.value = cls;
+  }
+
+  function populateExtClasses(classes, selected) {
+    const select = $('extClass');
+    const current = selected || select.value || localStorage.getItem('mkool.extClass') || '9B';
+    select.innerHTML = '';
+    for (const cls of classes) {
+      const option = document.createElement('option');
+      option.value = cls;
+      option.textContent = cls;
+      select.append(option);
+    }
+    ensureExtClassOption(current);
+  }
+
+  function renderExternalTimetable(data) {
+    const wrap = $('extTtWrap');
+    wrap.innerHTML = '';
+    const days = Array.isArray(data.days) ? data.days : [];
+    const lessons = Array.isArray(data.lessons) ? data.lessons : [];
+    const cells = Array.isArray(data.cells) ? data.cells : [];
+    const scroll = el('div', 'tt-scroll');
+    const table = el('table', 'tt-table');
+    const thead = el('thead');
+    const headRow = el('tr');
+    headRow.append(el('th', null, ''));
+    for (const day of days) {
+      const th = el('th', null, UNTIS_DAY_RU[day] || day);
+      th.title = UNTIS_DAY_RU_FULL[day] || day;
+      headRow.append(th);
+    }
+    thead.append(headRow);
+    table.append(thead);
+    const tbody = el('tbody');
+    const startMap = new Map();
+    for (const cell of cells) startMap.set(`${cell.day}-${cell.lesson}`, cell);
+    const coveredUntil = new Array(days.length).fill(-1);
+    for (let li = 0; li < lessons.length; li += 1) {
+      const tr = el('tr');
+      const lessonCell = el('td', 'tt-lesson');
+      lessonCell.append(el('b', null, String(lessons[li].number ?? li + 1)));
+      lessonCell.append(el('span', null, lessons[li].time || ''));
+      tr.append(lessonCell);
+      for (let di = 0; di < days.length; di += 1) {
+        if (coveredUntil[di] > li) continue;
+        const cell = startMap.get(`${di}-${li}`);
+        const td = el('td');
+        if (cell) {
+          const span = Math.max(1, cell.span || 1);
+          if (span > 1) td.rowSpan = span;
+          coveredUntil[di] = li + span;
+          const box = el('div', 'tt-cell');
+          const entries = Array.isArray(cell.entries) ? cell.entries.filter((entry) => entry && (entry.subject || entry.teacher || entry.room)) : [];
+          if (!entries.length) {
+            box.classList.add('tt-empty');
+          } else if (cell.bg) {
+            box.style.background = cell.bg;
+            box.style.color = cell.color || '#000000';
+          } else {
+            box.style.background = 'var(--panel)';
+            box.style.color = 'var(--text)';
+          }
+          for (const entry of entries) {
+            const item = el('div', 'tt-entry');
+            if (entry.subject) item.append(el('div', 'tt-subj', entry.subject));
+            if (entry.teacher) item.append(el('span', 'tt-t', entry.teacher));
+            if (entry.room) item.append(el('span', 'tt-r', entry.room));
+            box.append(item);
+          }
+          td.append(box);
+        } else {
+          td.append(el('div', 'tt-cell tt-empty'));
+        }
+        tr.append(td);
+      }
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    scroll.append(table);
+    wrap.append(scroll);
+  }
+
+  async function loadExternalTimetable() {
+    const notice = $('extTtNotice');
+    const meta = $('extTtMeta');
+    const wrap = $('extTtWrap');
+    if (state.externalTt.loading) return;
+    const taut = $('extUrl').value.trim();
+    const klass = ($('extClass').value || localStorage.getItem('mkool.extClass') || '9B').trim();
+    notice.innerHTML = '';
+    if (!taut) {
+      notice.append(el('div', 'notice warn', 'В роли нет timetableUrl — школа не публикует внешнее расписание.'));
+      return;
+    }
+    if (!klass) {
+      notice.append(el('div', 'error-text', 'Укажите класс.'));
+      return;
+    }
+    state.externalTt.loading = true;
+    $('loadExtTtBtn').disabled = true;
+    localStorage.setItem('mkool.extClass', klass);
+    meta.textContent = 'Загрузка внешнего расписания Untis…';
+    wrap.innerHTML = '';
+    try {
+      const response = await fetch(`/api/external-timetable?url=${encodeURIComponent(taut)}&klass=${encodeURIComponent(klass)}`);
+      const data = await response.json();
+      if (Array.isArray(data.classes) && data.classes.length) populateExtClasses(data.classes, klass);
+      if (!data.ok) {
+        meta.textContent = '';
+        state.externalTt.loadedFor = null;
+        notice.append(el('div', 'notice warn', data.error || 'Не удалось загрузить расписание'));
+        return;
+      }
+      state.externalTt.loadedFor = klass;
+      const bits = [
+        data.className,
+        data.curator ? `куратор: ${data.curator}` : null,
+        data.updatedAt ? `обновлено: ${data.updatedAt}` : null,
+      ].filter(Boolean);
+      meta.textContent = bits.join(' · ');
+      renderExternalTimetable(data);
+    } catch (error) {
+      meta.textContent = '';
+      notice.append(el('div', 'error-text', error.message || String(error)));
+    } finally {
+      state.externalTt.loading = false;
+      $('loadExtTtBtn').disabled = false;
+    }
+  }
+
+  const CALC_THRESHOLDS = { 5: 4.5, 4: 3.5, 3: 2.5, 2: 1.5 };
+
+  function calcPlural(n, one, few, many) {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+    return many;
+  }
+
+  function loadCalcState() {
+    const fallback = { grades: [2, 3, 3], target: 4, threshold: 3.5, remaining: 2 };
+    try {
+      const saved = JSON.parse(localStorage.getItem('mkool.calc') || 'null');
+      if (saved && typeof saved === 'object') {
+        const grades = Array.isArray(saved.grades)
+          ? saved.grades.filter((g) => Number.isInteger(g) && g >= 1 && g <= 5)
+          : fallback.grades;
+        const target = [2, 3, 4, 5].includes(Number(saved.target)) ? Number(saved.target) : fallback.target;
+        const threshold = Number(saved.threshold) >= 1 && Number(saved.threshold) <= 5
+          ? Number(saved.threshold)
+          : CALC_THRESHOLDS[target];
+        const remaining = Number.isInteger(Number(saved.remaining))
+          ? Math.min(30, Math.max(0, Number(saved.remaining)))
+          : fallback.remaining;
+        state.calc = { grades, target, threshold, remaining };
+        return;
+      }
+    } catch {}
+    state.calc = fallback;
+  }
+
+  function saveCalcState() {
+    localStorage.setItem('mkool.calc', JSON.stringify(state.calc));
+  }
+
+  function fillCalcSubjects() {
+    const select = $('calcSubject');
+    if (!select) return;
+    const current = select.value;
+    const subjects = [...new Set(state.journal.grades.map((grade) => grade._subject))].sort((a, b) => a.localeCompare(b, 'ru'));
+    select.innerHTML = '<option value="">— вручную —</option>';
+    for (const subject of subjects) {
+      const option = document.createElement('option');
+      option.value = subject;
+      option.textContent = subject;
+      select.append(option);
+    }
+    if (subjects.includes(current)) select.value = current;
+  }
+
+  function renderCalcChips() {
+    const box = $('calcChips');
+    box.innerHTML = '';
+    if (!state.calc.grades.length) {
+      box.append(el('span', 'muted', 'Оценок пока нет — добавь кнопками или строкой.'));
+      return;
+    }
+    state.calc.grades.forEach((grade, index) => {
+      const chip = el('span', `calc-chip g${grade}`, String(grade));
+      const remove = el('button', null, '×');
+      remove.type = 'button';
+      remove.title = 'Убрать';
+      remove.addEventListener('click', () => {
+        state.calc.grades.splice(index, 1);
+        saveCalcState();
+        renderCalc();
+      });
+      chip.append(remove);
+      box.append(chip);
+    });
+  }
+
+  function renderCalcResult() {
+    const box = $('calcResult');
+    box.innerHTML = '';
+    const grades = state.calc.grades;
+    const n = grades.length;
+    const sum = grades.reduce((acc, value) => acc + value, 0);
+    const avg = n ? sum / n : null;
+    const target = state.calc.target;
+    const threshold = state.calc.threshold;
+    const remaining = state.calc.remaining;
+
+    const tiles = el('div', 'journal-summary');
+    const addTile = (value, label) => {
+      const tile = el('div', 'stat-tile');
+      tile.append(el('div', 'stat-value', value));
+      tile.append(el('div', 'stat-label', label));
+      tiles.append(tile);
+    };
+    addTile(avg === null ? '—' : avg.toFixed(2), 'Текущий средний');
+    addTile(String(n), 'Оценок уже есть');
+    addTile(threshold.toFixed(2), `Порог для «${target}»`);
+    let neededAvgText = '—';
+    if (remaining > 0) {
+      const neededAvg = (threshold * (n + remaining) - sum) / remaining;
+      if (neededAvg <= 1 + 1e-9) neededAvgText = '≤ 1.00';
+      else if (neededAvg > 5 + 1e-9) neededAvgText = '> 5.00';
+      else neededAvgText = neededAvg.toFixed(2);
+    }
+    addTile(neededAvgText, `Нужный средний за ${remaining} ${calcPlural(remaining, 'работу', 'работы', 'работ')}`);
+    box.append(tiles);
+
+    const answers = [];
+    if (!n) {
+      answers.push({
+        title: 'Добавь текущие оценки',
+        text: 'Пока оценок нет — можно посчитать только план на оставшиеся работы ниже.',
+      });
+    } else if (avg + 1e-9 >= threshold) {
+      answers.push({
+        title: `Сейчас средний ${avg.toFixed(2)} — для «${target}» уже хватает`,
+        text: `Порог ${threshold.toFixed(2)} достигнут. Чтобы удержать оценку, следи, чтобы средний не опустился ниже ${threshold.toFixed(2)}.`,
+      });
+    } else {
+      let k = 0;
+      while (k < 200 && (sum + 5 * k) / (n + k) < threshold - 1e-9) k += 1;
+      const nextAvg = (sum + 5 * k) / (n + k);
+      const nextGrades = [...grades, ...Array(k).fill(5)];
+      answers.push({
+        title: `Минимум нужно ещё ${k} ${calcPlural(k, 'пятёрка', 'пятёрки', 'пятёрок')}`,
+        text: `Тогда получится ${nextGrades.join(' / ')} → средний ${nextAvg.toFixed(2)} (порог ${threshold.toFixed(2)}).`,
+      });
+    }
+
+    if (remaining > 0) {
+      const totalNeeded = Math.ceil(threshold * (n + remaining) - 1e-9);
+      const neededSum = totalNeeded - sum;
+      const maxSum = 5 * remaining;
+      const minSum = remaining;
+      if (neededSum <= minSum) {
+        answers.push({
+          title: `Если осталось ${remaining} ${calcPlural(remaining, 'работа', 'работы', 'работ')}: можно любые оценки`,
+          text: `Даже все «1» дадут итоговый средний ${((sum + minSum) / (n + remaining)).toFixed(2)} — это не ниже порога ${threshold.toFixed(2)}.`,
+        });
+      } else if (neededSum > maxSum) {
+        answers.push({
+          title: `Если осталось ${remaining} ${calcPlural(remaining, 'работа', 'работы', 'работ')}: этого не хватит`,
+          text: `Даже все «5» дадут максимум ${((sum + maxSum) / (n + remaining)).toFixed(2)} при пороге ${threshold.toFixed(2)}. Нужно больше работ или выше текущие оценки.`,
+        });
+      } else {
+        const base = Math.floor(neededSum / remaining);
+        const rest = neededSum - base * remaining;
+        const plan = [];
+        for (let i = 0; i < remaining; i += 1) plan.push(base + (i < rest ? 1 : 0));
+        plan.sort((a, b) => b - a);
+        const totalAvg = (sum + neededSum) / (n + remaining);
+        answers.push({
+          title: `Если осталось ${remaining} ${calcPlural(remaining, 'работа', 'работы', 'работ')}: нужна сумма ${neededSum} из ${maxSum}`,
+          text: `Например: ${plan.join(' / ')} → средний ${totalAvg.toFixed(2)}. Оценки повыше дадут запас.`,
+        });
+      }
+    } else if (!n) {
+      answers.push({
+        title: 'Укажи количество оставшихся работ',
+        text: 'Поставь «Сколько ещё работ» больше нуля, чтобы увидеть, какие оценки нужны.',
+      });
+    }
+
+    for (const answer of answers) {
+      const card = el('div', 'calc-answer');
+      card.append(el('h3', null, answer.title));
+      card.append(el('p', null, answer.text));
+      box.append(card);
+    }
+  }
+
+  function renderCalc() {
+    renderCalcChips();
+    renderCalcResult();
+  }
+
+  function addCalcGrades(values) {
+    for (const value of values) {
+      const grade = Number(value);
+      if (Number.isInteger(grade) && grade >= 1 && grade <= 5) state.calc.grades.push(grade);
+    }
+    saveCalcState();
+    renderCalc();
+  }
+
+  async function calcFillFromJournal() {
+    const select = $('calcSubject');
+    if (!state.journal.loaded) await loadJournal();
+    fillCalcSubjects();
+    if (!select.value) {
+      $('calcResult').innerHTML = '';
+      $('calcResult').append(el('div', 'notice warn', 'Выбери предмет из дневника или введи оценки вручную.'));
+      return;
+    }
+    const subject = select.value;
+    const grades = state.journal.grades
+      .filter((grade) => grade._subject === subject && /^[1-5]$/.test(String(grade.abbr || '').trim()))
+      .map((grade) => Number(String(grade.abbr).trim()));
+    if (!grades.length) {
+      $('calcResult').innerHTML = '';
+      $('calcResult').append(el('div', 'notice warn', 'В дневнике по этому предмету нет числовых оценок 1–5.'));
+      return;
+    }
+    state.calc.grades = grades;
+    saveCalcState();
+    renderCalc();
+  }
+
+  function initCalc() {
+    loadCalcState();
+    $('calcTarget').value = String(state.calc.target);
+    $('calcThreshold').value = String(state.calc.threshold);
+    $('calcRemaining').value = String(state.calc.remaining);
+    fillCalcSubjects();
+    renderCalc();
+  }
+
+  async function loadTimetable() {
+    const container = $('ttResult');
+    const role = requireRole(container);
+    if (!role) return;
+    const sid = studentKey(role);
+    const mode = $('ttMode').value;
+    let result;
+    if (mode === 'page') {
+      container.innerHTML = '';
+      container.append(el('div', 'muted', `POST /legacy/paginated/timetable/${sid}…`));
+      result = await proxy('legacy', 'POST', `/paginated/timetable/${sid}`, { version: VERSION, direction: 'next', page: 1, per_page: 50 });
+    } else {
+      const range = readRange('ttStart', 'ttEnd');
+      if (!range) { container.innerHTML = ''; container.append(el('div', 'error-text', 'Укажите даты')); return; }
+      const endpoint = `/${mode}/${sid}/${fmtDate(range.start)}/${fmtDate(range.end)}`;
+      container.innerHTML = '';
+      container.append(el('div', 'muted', `POST /legacy${endpoint}…`));
+      result = await proxy('legacy', 'POST', endpoint, { version: VERSION });
+    }
+    renderResult(container, result, { list: true, openJson: false });
+  }
+
+  async function loadGrades() {
+    const container = $('gradesResult');
+    const role = requireRole(container);
+    if (!role) return;
+    const sid = studentKey(role);
+    container.innerHTML = '';
+    container.append(el('div', 'muted', `POST /legacy/gradesheet/${sid}…`));
+    const result = await proxy('legacy', 'POST', `/gradesheet/${sid}`, { version: VERSION });
+    container.innerHTML = '';
+    resultBar(container, result);
+    if (!result.ok) {
+      container.append(jsonBlock(result.data || result.error, true));
+      return;
+    }
+    const subjects = result.data?.subjectsList || result.data?.data?.subjectsList || extractItems(result.data) || [];
+    if (!Array.isArray(subjects) || !subjects.length) {
+      container.append(jsonBlock(result.data, true));
+      return;
+    }
+    container.append(el('div', 'muted', `${subjects.length} предметов`));
+    const list = el('div', 'subject-list');
+    list.style.marginTop = '8px';
+    for (const subject of subjects) {
+      const card = el('div', 'subject');
+      card.append(el('h3', null, subject.subjectName || subject.name || `Предмет ${subject.subjectId ?? ''}`));
+      const courses = Array.isArray(subject.courses) ? subject.courses : [];
+      if (!courses.length) {
+        card.append(el('div', 'muted', 'Курсы не найдены'));
+      } else {
+        const row = el('div', 'course-row');
+        for (const course of courses) {
+          const label = course.name || course.courseName || `Курс ${course.journalId ?? course.id ?? ''}`;
+          const button = el('button', 'btn small', label);
+          button.type = 'button';
+          button.addEventListener('click', () => loadCourseGrades(sid, course));
+          row.append(button);
+        }
+        card.append(row);
+      }
+      card.append(jsonBlock(subject));
+      list.append(card);
+    }
+    container.append(list);
+  }
+
+  async function loadCourseGrades(studentId, course) {
+    const container = $('gradesDetailResult');
+    const journalId = course.journalId ?? course.journal_id ?? course.id;
+    if (!journalId) {
+      container.innerHTML = '';
+      container.append(el('div', 'error-text', 'У курса нет journalId'));
+      return;
+    }
+    container.innerHTML = '';
+    container.append(el('div', 'muted', `POST /legacy/gradesheet/${studentId}/consolidated/${journalId}…`));
+    const result = await proxy('legacy', 'POST', `/gradesheet/${studentId}/consolidated/${journalId}`, { version: VERSION });
+    renderResult(container, result, { list: true, openJson: false });
+  }
+
+  async function loadAbsences() {
+    const container = $('absencesResult');
+    const role = requireRole(container);
+    if (!role) return;
+    const sid = studentKey(role);
+    container.innerHTML = '';
+    container.append(el('div', 'muted', `POST /legacy/absences90Days/${sid} и /feed/${sid}…`));
+    const [absResult, feedResult] = await Promise.all([
+      proxy('legacy', 'POST', `/absences90Days/${sid}`, { version: VERSION }),
+      proxy('legacy', 'POST', `/feed/${sid}`, { version: VERSION }),
+    ]);
+    container.innerHTML = '';
+    if (absResult.ok) {
+      renderResult(container, absResult, {
+        list: true,
+        openJson: false,
+        action: (item) => {
+          const id = item.id ?? item.absenceId ?? item.lessonEventId;
+          if (!id) return null;
+          return { label: 'Детали', onClick: () => loadAbsenceDetails(sid, id) };
+        },
+      });
+      return;
+    }
+    const notice = el('div', 'notice warn');
+    notice.style.marginBottom = '12px';
+    const raw = typeof absResult.data === 'string' ? absResult.data : (absResult.data?.raw || absResult.data?.message || '');
+    notice.textContent = `Сервер не отдаёт /absences90Days (HTTP ${absResult.status}${raw ? ` «${String(raw).slice(0, 100)}»` : ''}). Ниже — отметки об отсутствии из ленты (itemType 6).`;
+    container.append(notice);
+    const items = feedResult.ok ? (extractItems(feedResult.data) || []) : [];
+    const notes = items.filter((item) => item && item.itemType === 6);
+    if (!notes.length) {
+      container.append(el('div', 'muted', 'Отметок об отсутствии в ленте нет.'));
+      return;
+    }
+    const list = el('div', 'items');
+    for (const note of notes) {
+      const card = el('div', 'item');
+      card.append(el('div', 'item-title', note.textContent || 'Отсутствие'));
+      const body = el('div', 'item-body');
+      const range = [note.startDate, note.endDate].filter(Boolean).join(' — ');
+      const meta = [range, note.authorName, note.status === 1 ? 'подтверждено' : note.status === 0 ? 'ожидает' : ''].filter(Boolean).join(' · ');
+      body.textContent = meta;
+      card.append(body);
+      card.append(jsonBlock(note));
+      list.append(card);
+    }
+    container.append(el('div', 'muted', `${notes.length} отметок(и) об отсутствии`));
+    container.append(list);
+  }
+
+  async function loadAbsenceDetails(studentId, absenceId) {
+    const container = $('absenceDetailResult');
+    container.innerHTML = '';
+    container.append(el('div', 'muted', `POST /legacy/lessonEventByAbsence/${studentId}/${absenceId}…`));
+    const result = await proxy('legacy', 'POST', `/lessonEventByAbsence/${studentId}/${absenceId}`, { version: VERSION });
+    renderResult(container, result, { list: true, openJson: false });
+  }
+
+  async function loadEvents() {
+    const container = $('eventsResult');
+    const role = currentRole();
+    const school = $('eventsSchool').value.trim() || schoolKey(role);
+    const limit = $('eventsLimit').value || 20;
+    if (!school) {
+      container.innerHTML = '';
+      container.append(el('div', 'error-text', 'Укажите school_id'));
+      return;
+    }
+    container.innerHTML = '';
+    container.append(el('div', 'muted', `GET /api/schools/${school}/events…`));
+    const endpoint = `/schools/${encodeURIComponent(school)}/events?filter=published&limit=${encodeURIComponent(limit)}`;
+    const result = await proxy('api', 'GET', endpoint);
+    renderResult(container, result, {
+      list: true,
+      openJson: false,
+      action: (item) => {
+        const id = item.id ?? item.eventId ?? item.event_id;
+        if (!id) return null;
+        return { label: 'Детали', onClick: () => loadEventDetails(school, id) };
+      },
+    });
+  }
+
+  async function loadEventDetails(school, eventId) {
+    const container = $('eventDetailResult');
+    container.innerHTML = '';
+    container.append(el('div', 'muted', `GET /api/schools/${school}/events/${eventId}…`));
+    const result = await proxy('api', 'GET', `/schools/${encodeURIComponent(school)}/events/${encodeURIComponent(eventId)}`);
+    renderResult(container, result, { list: false, openJson: true });
+  }
+
+  async function loadConsents() {
+    const container = $('consentsResult');
+    const user = $('consentsUser').value.trim();
+    const school = $('consentsSchool').value.trim();
+    if (!user || !school) {
+      container.innerHTML = '';
+      container.append(el('div', 'error-text', 'Укажите user_id и school_id'));
+      return;
+    }
+    container.innerHTML = '';
+    container.append(el('div', 'muted', `GET /api/users/${user}/consents…`));
+    const result = await proxy('api', 'GET', `/users/${encodeURIComponent(user)}/consents?school_id=${encodeURIComponent(school)}`);
+    renderResult(container, result, { list: true, openJson: false });
+  }
+
+  async function loadPushSettings() {
+    const container = $('pushResult');
+    container.innerHTML = '';
+    container.append(el('div', 'muted', 'GET /api/user/push-settings…'));
+    const result = await proxy('api', 'GET', '/user/push-settings');
+    container.innerHTML = '';
+    resultBar(container, result);
+    if (result.ok) {
+      $('pushJson').value = JSON.stringify(result.data, null, 2);
+      $('pushStatus').textContent = 'загружено';
+    } else {
+      $('pushResult').append(jsonBlock(result.data || result.error, true));
+    }
+  }
+
+  async function savePushSettings() {
+    const container = $('pushResult');
+    const status = $('pushStatus');
+    let payload;
+    try {
+      payload = JSON.parse($('pushJson').value || '{}');
+    } catch (error) {
+      status.textContent = 'JSON некорректен';
+      return;
+    }
+    status.textContent = 'сохранение…';
+    const result = await proxy('api', 'POST', '/user/push-settings', payload);
+    renderResult(container, result, { list: false, openJson: true });
+    status.textContent = result.ok ? 'сохранено' : 'ошибка';
+  }
+
+  async function sendConsole() {
+    const container = $('consoleResult');
+    const base = $('consoleBase').value;
+    const method = $('consoleMethod').value;
+    const endpoint = $('consolePath').value.trim();
+    let payload;
+    const raw = $('consoleBody').value.trim();
+    if (raw) {
+      try {
+        payload = JSON.parse(raw);
+      } catch (error) {
+        container.innerHTML = '';
+        container.append(el('div', 'error-text', 'JSON body некорректен'));
+        return;
+      }
+    }
+    container.innerHTML = '';
+    container.append(el('div', 'muted', `${method} ${base}${endpoint}…`));
+    const result = await proxy(base, method, endpoint, payload);
+    renderResult(container, result, { list: false, openJson: true });
+  }
+
+  function exportData() {
+    const payload = {
+      exported_at: new Date().toISOString(),
+      person: state.person,
+      roles: state.roles,
+      selectedStudentId: state.selectedStudentId,
+      journal: {
+        grades: state.journal.grades,
+        details: state.journal.details,
+        gradesheet_status: state.journal.gradesheetStatus,
+      },
+      results: state.results,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `mkool-export-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function initDates() {
+    const tasksStart = new Date(today); tasksStart.setDate(tasksStart.getDate() - 7);
+    const tasksEnd = new Date(today); tasksEnd.setDate(tasksEnd.getDate() + 14);
+    dateInputs('tasksStart', 'tasksEnd', tasksStart, tasksEnd);
+
+    const day = today.getDay() || 7;
+    const monday = new Date(today); monday.setDate(today.getDate() - day + 1);
+    const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6);
+    dateInputs('ttStart', 'ttEnd', monday, sunday);
+  }
+
+  function bind() {
+    $('themeBtn').addEventListener('click', () => {
+      const order = ['light', 'dark', 'oled'];
+      const current = document.documentElement.dataset.theme || 'light';
+      const next = order[(order.indexOf(current) + 1) % order.length];
+      applyTheme(next);
+    });
+    $('refreshAuthLink').addEventListener('click', prepareAuthLink);
+    $('completeLoginBtn').addEventListener('click', completeLogin);
+    $('callbackInput').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        completeLogin();
+      }
+    });
+    $('logoutBtn').addEventListener('click', async () => {
+      await post('/api/auth/logout', {});
+      state.person = null;
+      state.roles = [];
+      state.selectedStudentId = null;
+      resetJournal();
+      showLogin();
+    });
+    $('exportBtn').addEventListener('click', exportData);
+    $('reloadPersonBtn').addEventListener('click', bootstrapPerson);
+    $('roleSelect').addEventListener('change', (event) => selectRole(event.target.value));
+
+    $('nav').addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-tab]');
+      if (button) showTab(button.dataset.tab);
+    });
+
+    $('tasksMode').addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-value]');
+      if (!button) return;
+      for (const item of document.querySelectorAll('#tasksMode button')) item.classList.toggle('active', item === button);
+    });
+
+    $('calcQuick').addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-grade]');
+      if (button) addCalcGrades([Number(button.dataset.grade)]);
+    });
+    $('calcAddGradesBtn').addEventListener('click', () => {
+      const input = $('calcGradesInput');
+      const grades = String(input.value || '').match(/[1-5]/g) || [];
+      input.value = '';
+      addCalcGrades(grades);
+    });
+    $('calcGradesInput').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        $('calcAddGradesBtn').click();
+      }
+    });
+    $('calcClearBtn').addEventListener('click', () => {
+      state.calc.grades = [];
+      saveCalcState();
+      renderCalc();
+    });
+    $('calcTarget').addEventListener('change', (event) => {
+      state.calc.target = Number(event.target.value);
+      state.calc.threshold = CALC_THRESHOLDS[state.calc.target] ?? state.calc.threshold;
+      $('calcThreshold').value = String(state.calc.threshold);
+      saveCalcState();
+      renderCalc();
+    });
+    $('calcThreshold').addEventListener('input', (event) => {
+      const value = Number(event.target.value);
+      if (!Number.isFinite(value)) return;
+      state.calc.threshold = Math.min(5, Math.max(1, value));
+      saveCalcState();
+      renderCalc();
+    });
+    $('calcRemaining').addEventListener('input', (event) => {
+      const value = Math.floor(Number(event.target.value));
+      if (!Number.isFinite(value)) return;
+      state.calc.remaining = Math.min(30, Math.max(0, value));
+      saveCalcState();
+      renderCalc();
+    });
+    $('calcFillBtn').addEventListener('click', calcFillFromJournal);
+    $('loadExtTtBtn').addEventListener('click', loadExternalTimetable);
+    $('extClass').addEventListener('change', () => {
+      state.externalTt.loadedFor = null;
+      loadExternalTimetable();
+    });
+    $('reloadJournalBtn').addEventListener('click', loadJournal);
+    $('journalView').addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-view]');
+      if (!button) return;
+      state.journal.view = button.dataset.view;
+      if (state.journal.view === 'dates') state.journal.selectedSubject = null;
+      for (const item of document.querySelectorAll('#journalView button')) item.classList.toggle('active', item === button);
+      if (state.journal.loaded) renderJournal();
+    });
+    $('journalSubject').addEventListener('change', (event) => {
+      state.journal.subject = event.target.value;
+      if (state.journal.subject !== 'all' && state.journal.subject !== state.journal.selectedSubject) {
+        state.journal.selectedSubject = null;
+      }
+      if (state.journal.loaded) renderJournal();
+    });
+    $('journalTerm').addEventListener('change', (event) => {
+      state.journal.term = event.target.value;
+      if (state.journal.loaded) renderJournal();
+    });
+    $('loadFeedBtn').addEventListener('click', loadFeed);
+    $('loadTasksBtn').addEventListener('click', loadTasks);
+    $('loadTtBtn').addEventListener('click', loadTimetable);
+    $('loadGradesBtn').addEventListener('click', loadGrades);
+    $('loadAbsencesBtn').addEventListener('click', loadAbsences);
+    $('loadEventsBtn').addEventListener('click', loadEvents);
+    $('loadConsentsBtn').addEventListener('click', loadConsents);
+    $('loadPushBtn').addEventListener('click', loadPushSettings);
+    $('savePushBtn').addEventListener('click', savePushSettings);
+    $('consoleSendBtn').addEventListener('click', sendConsole);
+    $('premiumOverride').addEventListener('change', (event) => {
+      state.premiumOverride = event.target.checked;
+      localStorage.setItem('mkool.premiumOverride', state.premiumOverride ? '1' : '0');
+      fillRoleSelect();
+      renderPremiumSummary();
+    });
+    $('disableAdsBtn').addEventListener('click', () => sendDisableAds(true));
+    $('disableAdsOffBtn').addEventListener('click', () => sendDisableAds(false));
+    $('gradeStatsBtn').addEventListener('click', loadGradeStats);
+
+    $('meBtn').addEventListener('click', () => {
+      const role = currentRole();
+      const rid = roleKey(role);
+      const endpoint = rid ? `/user/me?platform=mob&context_role_id=${encodeURIComponent(rid)}` : '/user/me?platform=mob';
+      loadPersonEndpoint(endpoint);
+    });
+    $('profileBtn').addEventListener('click', () => loadPersonEndpoint('/user/profile'));
+    $('pushSettingsBtn').addEventListener('click', () => loadPersonEndpoint('/user/push-settings'));
+  }
+
+  async function init() {
+    bind();
+    initDates();
+    initCalc();
+    try {
+      const status = await fetch('/api/status').then((response) => response.json());
+      if (status.authorized) {
+        await startApp();
+      } else {
+        await showLogin();
+      }
+    } catch (error) {
+      await showLogin();
+      $('loginError').textContent = 'Сервер недоступен';
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

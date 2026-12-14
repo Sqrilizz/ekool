@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Калькулятор оценок</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #000; }
+  body { color: #E7E9EC; font: 15px/1.45 "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; padding: 16px 12px 40px; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  .eyebrow { color: #7FA7C9; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 4px; }
+  h1 { margin: 0 0 14px; font-size: 24px; font-weight: 750; letter-spacing: -.025em; }
+  .card { background: #0C0C0C; border: 1px solid #1A1A1A; border-radius: 15px; padding: 14px; margin-bottom: 12px; }
+  h2 { margin: 0 0 6px; font-size: 16px; }
+  .sub { color: #8F969E; font-size: 12.5px; margin-bottom: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-top: 10px; }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 120px; }
+  .field.grow { flex: 1; }
+  .field > span { color: #8F969E; font-size: 11px; font-weight: 600; }
+  input, select, button { font: inherit; }
+  input, select { background: #111; color: #E7E9EC; border: 1px solid #242424; border-radius: 9px; padding: 8px 10px; min-height: 38px; outline: none; }
+  input:focus, select:focus { border-color: #4E9FE8; }
+  .btn { border: 1px solid #242424; background: #141414; color: #E7E9EC; border-radius: 9px; padding: 8px 12px; min-height: 38px; font-weight: 650; }
+  .btn.primary { background: #4E9FE8; border-color: #4E9FE8; color: #05131f; }
+  .btn.small { min-height: 34px; padding: 6px 10px; font-size: 13px; }
+  .quick { display: flex; gap: 6px; flex-wrap: wrap; }
+  .quick button { width: 38px; height: 38px; border-radius: 9px; border: 1px solid #242424; background: #111; color: #E7E9EC; font-weight: 750; font-size: 15px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; min-height: 32px; align-items: center; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 99px; padding: 3px 5px 3px 10px; font-weight: 750; border: 1px solid #242424; background: #111; font-size: 14px; }
+  .chip.g5 { color: #84C79A; border-color: #1C3A26; background: #10241A; }
+  .chip.g4 { color: #6BB4FF; border-color: #1B3D5C; background: #0F2234; }
+  .chip.g3 { color: #E0B15E; border-color: #4D3B18; background: #2E2410; }
+  .chip.g2, .chip.g1 { color: #E08A7C; border-color: #4E2923; background: #2A1714; }
+  .chip button { border: 0; background: transparent; color: inherit; opacity: .65; font-size: 15px; line-height: 1; padding: 0 2px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .tile { background: #0C0C0C; border: 1px solid #1A1A1A; border-radius: 13px; padding: 11px 10px; min-width: 0; }
+  .tile .v { font-size: 21px; font-weight: 750; line-height: 1.1; }
+  .tile .l { color: #8F969E; font-size: 10.5px; margin-top: 3px; }
+  .answer { border: 1px solid #1A1A1A; border-radius: 12px; padding: 12px 13px; background: #090909; margin-top: 10px; }
+  .answer h3 { margin: 0 0 5px; font-size: 15px; }
+  .answer p { margin: 0; font-size: 13.5px; color: #9AA1A8; line-height: 1.5; }
+  .notice { border: 1px dashed #2a2a2a; border-radius: 10px; padding: 10px 12px; color: #8F969E; font-size: 12px; margin-top: 10px; }
+  .muted { color: #8F969E; font-size: 13px; }
+  @media (max-width: 560px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">mKool · оценки</div>
+  <h1>Калькулятор оценок</h1>
+
+  <div class="card">
+    <h2>Текущие оценки</h2>
+    <div class="sub">Введи оценки кнопками или строкой (например, 2/3/3).</div>
+    <div class="row">
+      <label class="field grow"><span>Предмет из дневника</span><select id="subject"><option value="">— вручную —</option></select></label>
+      <button id="fillBtn" class="btn" type="button">Взять</button>
+    </div>
+    <div class="row">
+      <div class="field">
+        <span>Добавить</span>
+        <div class="quick" id="quick">
+          <button data-g="5" type="button">5</button>
+          <button data-g="4" type="button">4</button>
+          <button data-g="3" type="button">3</button>
+          <button data-g="2" type="button">2</button>
+          <button data-g="1" type="button">1</button>
+        </div>
+      </div>
+      <label class="field grow"><span>Строкой</span><input id="input" type="text" inputmode="text" placeholder="2/3/3"></label>
+      <button id="addBtn" class="btn" type="button">Добавить</button>
+      <button id="clearBtn" class="btn" type="button">Очистить</button>
+    </div>
+    <div id="chips" class="chips"></div>
+  </div>
+
+  <div class="card">
+    <h2>Цель</h2>
+    <div class="row">
+      <label class="field"><span>Оценка за триместр</span>
+        <select id="target"><option value="5">5</option><option value="4" selected>4</option><option value="3">3</option><option value="2">2</option></select>
+      </label>
+      <label class="field"><span>Порог среднего</span><input id="threshold" type="number" step="0.05" min="1" max="5" value="3.5"></label>
+      <label class="field"><span>Сколько ещё работ</span><input id="remaining" type="number" min="0" max="30" value="2"></label>
+    </div>
+    <div class="notice">Ориентиры: 5 — ≥ 4.50, 4 — ≥ 3.50, 3 — ≥ 2.50, 2 — ≥ 1.50. Итоговую оценку учитель может выставить по своим правилам.</div>
+    <div id="result" style="margin-top:12px"></div>
+  </div>
+</div>
+<script>
+(() => {
+  const TH = { 5: 4.5, 4: 3.5, 3: 2.5, 2: 1.5 };
+  const params = new URLSearchParams(location.search);
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+  const plural = (n, one, few, many) => {
+    const a = n % 10, b = n % 100;
+    if (a === 1 && b !== 11) return one;
+    if (a >= 2 && a <= 4 && (b < 12 || b > 14)) return few;
+    return many;
+  };
+  let state = { grades: [], target: 4, threshold: 3.5, remaining: 2 };
+
+  function loadInitial() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem('mkool.calc') || 'null'); } catch {}
+    if (saved && typeof saved === 'object') {
+      if (Array.isArray(saved.grades)) state.grades = saved.grades.filter((g) => Number.isInteger(g) && g >= 1 && g <= 5);
+      if ([2,3,4,5].includes(Number(saved.target))) state.target = Number(saved.target);
+      if (Number(saved.threshold) >= 1 && Number(saved.threshold) <= 5) state.threshold = Number(saved.threshold);
+      if (Number.isInteger(Number(saved.remaining))) state.remaining = Math.min(30, Math.max(0, Number(saved.remaining)));
+    }
+    const q = params.get('grades');
+    if (q) {
+      const grades = (q.match(/[1-5]/g) || []).map(Number);
+      if (grades.length) state.grades = grades;
+      else state.grades = [2, 3, 3];
+    } else if (!state.grades.length) {
+      state.grades = [2, 3, 3];
+    }
+    $('target').value = String(state.target);
+    $('threshold').value = String(state.threshold);
+    $('remaining').value = String(state.remaining);
+  }
+  const save = () => localStorage.setItem('mkool.calc', JSON.stringify(state));
+
+  async function loadSubjects() {
+    try {
+      const response = await fetch('/api/calc/subjects');
+      const data = await response.json();
+      const select = $('subject');
+      for (const item of data.subjects || []) {
+        if (!item.grades || !item.grades.length) continue;
+        const option = document.createElement('option');
+        option.value = item.name;
+        option.textContent = `${item.name} (${item.grades.join('/')})`;
+        option.dataset.grades = item.grades.join(',');
+        select.append(option);
+      }
+    } catch {}
+  }
+
+  function renderChips() {
+    const box = $('chips');
+    box.innerHTML = '';
+    if (!state.grades.length) {
+      box.append(el('span', 'muted', 'Оценок пока нет'));
+      return;
+    }
+    state.grades.forEach((grade, index) => {
+      const chip = el('span', `chip g${grade}`, String(grade));
+      const x = el('button', null, '×');
+      x.type = 'button';
+      x.addEventListener('click', () => { state.grades.splice(index, 1); save(); render(); });
+      chip.append(x);
+      box.append(chip);
+    });
+  }
+
+  function renderResult() {
+    const box = $('result');
+    box.innerHTML = '';
+    const grades = state.grades;
+    const n = grades.length;
+    const sum = grades.reduce((a, b) => a + b, 0);
+    const avg = n ? sum / n : null;
+    const target = state.target;
+    const threshold = state.threshold;
+    const remaining = state.remaining;
+
+    const tiles = el('div', 'tiles');
+    const tile = (v, l) => {
+      const t = el('div', 'tile');
+      t.append(el('div', 'v', v));
+      t.append(el('div', 'l', l));
+      tiles.append(t);
+    };
+    tile(avg === null ? '—' : avg.toFixed(2), 'Текущий средний');
+    tile(String(n), 'Оценок уже есть');
+    tile(threshold.toFixed(2), `Порог для «${target}»`);
+    let needAvg = '—';
+    if (remaining > 0) {
+      const value = (threshold * (n + remaining) - sum) / remaining;
+      needAvg = value <= 1 + 1e-9 ? '≤ 1.00' : value > 5 + 1e-9 ? '> 5.00' : value.toFixed(2);
+    }
+    tile(needAvg, `Нужный средний за ${remaining} ${plural(remaining, 'работу', 'работы', 'работ')}`);
+    box.append(tiles);
+
+    const answers = [];
+    if (!n) {
+      answers.push(['Добавь текущие оценки', 'Пока оценок нет — можно посчитать только план на оставшиеся работы.']);
+    } else if (avg + 1e-9 >= threshold) {
+      answers.push([`Сейчас средний ${avg.toFixed(2)} — для «${target}» уже хватает`, `Порог ${threshold.toFixed(2)} достигнут. Следи, чтобы средний не опустился ниже ${threshold.toFixed(2)}.`]);
+    } else {
+      let k = 0;
+      while (k < 200 && (sum + 5 * k) / (n + k) < threshold - 1e-9) k += 1;
+      const nextAvg = (sum + 5 * k) / (n + k);
+      const list = [...grades, ...Array(k).fill(5)];
+      answers.push([`Минимум нужно ещё ${k} ${plural(k, 'пятёрка', 'пятёрки', 'пятёрок')}`, `Тогда получится ${list.join(' / ')} → средний ${nextAvg.toFixed(2)} (порог ${threshold.toFixed(2)}).`]);
+    }
+    if (remaining > 0) {
+      const totalNeeded = Math.ceil(threshold * (n + remaining) - 1e-9);
+      const neededSum = totalNeeded - sum;
+      const maxSum = 5 * remaining;
+      if (neededSum <= remaining) {
+        answers.push([`Если осталось ${remaining} ${plural(remaining, 'работа', 'работы', 'работ')}: можно любые оценки`, `Даже все «1» дадут итоговый средний ${((sum + remaining) / (n + remaining)).toFixed(2)} — не ниже порога ${threshold.toFixed(2)}.`]);
+      } else if (neededSum > maxSum) {
+        answers.push([`Если осталось ${remaining} ${plural(remaining, 'работа', 'работы', 'работ')}: этого не хватит`, `Даже все «5» дадут максимум ${((sum + maxSum) / (n + remaining)).toFixed(2)} при пороге ${threshold.toFixed(2)}. Нужно больше работ или выше текущие оценки.`]);
+      } else {
+        const base = Math.floor(neededSum / remaining);
+        const rest = neededSum - base * remaining;
+        const plan = [];
+        for (let i = 0; i < remaining; i += 1) plan.push(base + (i < rest ? 1 : 0));
+        plan.sort((a, b) => b - a);
+        answers.push([`Если осталось ${remaining} ${plural(remaining, 'работа', 'работы', 'работ')}: нужна сумма ${neededSum} из ${maxSum}`, `Например: ${plan.join(' / ')} → средний ${((sum + neededSum) / (n + remaining)).toFixed(2)}. Оценки повыше дадут запас.`]);
+      }
+    }
+    for (const [title, text] of answers) {
+      const c = el('div', 'answer');
+      c.append(el('h3', null, title));
+      c.append(el('p', null, text));
+      box.append(c);
+    }
+  }
+
+  function render() {
+    renderChips();
+    renderResult();
+  }
+
+  function addGrades(values) {
+    for (const raw of values) {
+      const g = Number(raw);
+      if (Number.isInteger(g) && g >= 1 && g <= 5) state.grades.push(g);
+    }
+    save();
+    render();
+  }
+
+  $('quick').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-g]');
+    if (b) addGrades([Number(b.dataset.g)]);
+  });
+  $('addBtn').addEventListener('click', () => {
+    const input = $('input');
+    const values = String(input.value || '').match(/[1-5]/g) || [];
+    input.value = '';
+    addGrades(values);
+  });
+  $('input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('addBtn').click(); } });
+  $('clearBtn').addEventListener('click', () => { state.grades = []; save(); render(); });
+  $('fillBtn').addEventListener('click', () => {
+    const option = $('subject').selectedOptions[0];
+    if (!option || !option.dataset.grades) return;
+    state.grades = option.dataset.grades.split(',').map(Number).filter((g) => g >= 1 && g <= 5);
+    save();
+    render();
+  });
+  $('target').addEventListener('change', (e) => {
+    state.target = Number(e.target.value);
+    state.threshold = TH[state.target] || state.threshold;
+    $('threshold').value = String(state.threshold);
+    save();
+    render();
+  });
+  $('threshold').addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    if (!Number.isFinite(v)) return;
+    state.threshold = Math.min(5, Math.max(1, v));
+    save();
+    render();
+  });
+  $('remaining').addEventListener('input', (e) => {
+    const v = Math.floor(Number(e.target.value));
+    if (!Number.isFinite(v)) return;
+    state.remaining = Math.min(30, Math.max(0, v));
+    save();
+    render();
+  });
+
+  loadInitial();
+  loadSubjects();
+  render();
+})();
+</script>
+</body>
+</html>

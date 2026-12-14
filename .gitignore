@@ -1,0 +1,28 @@
+# extracted / generated artifacts from the original APK
+apk/
+decompile/
+jadx_out/
+work/decoded/
+work/tmp/
+work/signed/
+work/original/
+work/*.bak
+work/index.android.bundle.orig
+work/patched_unsigned.apk
+work/*.keystore
+work/mitmproxy-ca-cert.cer
+work/decoded*
+
+# local secrets and runtime state
+client/.data/
+patches/.state.json
+patches/__pycache__/
+__pycache__/
+*.keystore
+*.p12
+*.pem
+*.log
+
+# node / OS
+node_modules/
+.DS_Store

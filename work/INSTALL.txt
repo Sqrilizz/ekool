@@ -1,0 +1,13 @@
+eKool 7.6.8 fork notes
+=====================
+
+See ../README.md, ../work/README.md and ../patches/README.md.
+
+APK files and the signing keystore are not distributed in this repository.
+Build or install instructions:
+
+1. Decode the original eKool 7.6.8 APK into work/decoded.
+2. Put the banner image at work/decoded/assets/banner_test.jpg.
+3. Run scripts/rebuild_apk.sh with KEYSTORE/KEY_PASS/KEY_ALIAS set.
+4. Install base.apk + split APKs with adb install-multiple -r.
+5. Use patches/patchctl.sh on/off to manage the local patch proxy.

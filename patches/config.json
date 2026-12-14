@@ -1,0 +1,13 @@
+{
+  "premium": true,
+  "ads_block": true,
+  "journal_from_feed": true,
+  "timetable_native": true,
+  "timetable_redirect": true,
+  "timetable_base": "http://127.0.0.1:8787",
+  "timetable_class": "9B",
+  "timetable_url": "https://laagna.tln.edu.ee/oppetoo/tunniplaan/",
+  "weekly_report_analog": true,
+  "absences_from_notes": true,
+  "app_version": "7.6.8"
+}

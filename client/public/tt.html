@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Расписание</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body { background: #000; color: #eef2f4; font: 14px/1.4 "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; padding: 12px 10px 28px; }
+  header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  h1 { margin: 0; font-size: 18px; letter-spacing: -.02em; flex: 1; min-width: 150px; }
+  select { background: #111; color: #eef2f4; border: 1px solid #262626; border-radius: 8px; padding: 7px 9px; font: inherit; min-height: 36px; }
+  .meta { color: #8e999f; font-size: 12px; margin-bottom: 10px; }
+  .notice { background: #241d10; border: 1px solid #5c451a; color: #e7c27a; border-radius: 9px; padding: 10px 12px; font-size: 13px; margin-bottom: 10px; }
+  .days { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 10px; }
+  .days button { border: 1px solid #222; background: #0a0a0a; color: #9aa4aa; border-radius: 99px; padding: 6px 12px; font: inherit; font-size: 13px; white-space: nowrap; }
+  .days button.active { background: #0d2628; border-color: #1f5a5f; color: #7dd0d2; font-weight: 700; }
+  .scroll { overflow-x: auto; border: 1px solid #1c1c1c; border-radius: 12px; padding: 6px; background: #050505; }
+  table { border-collapse: separate; border-spacing: 4px; width: 100%; min-width: 780px; }
+  table.single { min-width: 0; }
+  th { font-size: 11px; color: #919ba3; font-weight: 700; padding: 2px 4px; text-align: center; }
+  td { vertical-align: top; padding: 0; }
+  .lesson { width: 62px; text-align: center; color: #919ba3; font-size: 10px; padding: 6px 2px !important; vertical-align: middle !important; }
+  .lesson b { display: block; font-size: 15px; color: #eef2f4; }
+  .cell { border-radius: 8px; padding: 6px 7px; min-height: 48px; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+  .cell.empty { background: transparent; border: 1px dashed #222; }
+  .entry + .entry { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(127, 127, 127, .4); }
+  .subj { font-weight: 800; font-size: 13px; }
+  .teacher { display: block; }
+  .room { font-weight: 650; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Расписание школы</h1>
+  <select id="klass"></select>
+</header>
+<div id="meta" class="meta">Загрузка…</div>
+<div id="notice"></div>
+<div id="days" class="days"></div>
+<div id="wrap"></div>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const baseUrl = params.get('url') || 'https://laagna.tln.edu.ee/oppetoo/tunniplaan/';
+  let klass = params.get('klass') || '9B';
+  let data = null;
+  let selectedDay = 'all';
+  const DAY_RU = { Esmaspäev: 'Пн', Teisipäev: 'Вт', Kolmapäev: 'Ср', Neljapäev: 'Чт', Reede: 'Пт', Laupäev: 'Сб', Pühapäev: 'Вс' };
+  const DAY_FULL = { Esmaspäev: 'Понедельник', Teisipäev: 'Вторник', Kolmapäev: 'Среда', Neljapäev: 'Четверг', Reede: 'Пятница', Laupäev: 'Суббота', Pühapäev: 'Воскресенье' };
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+
+  function fillClasses(classes) {
+    const select = $('klass');
+    select.innerHTML = '';
+    for (const item of classes) {
+      const option = document.createElement('option');
+      option.value = item;
+      option.textContent = item;
+      select.append(option);
+    }
+    if (!classes.includes(klass)) {
+      const option = document.createElement('option');
+      option.value = klass;
+      option.textContent = klass;
+      select.append(option);
+    }
+    select.value = klass;
+  }
+
+  function cellNode(cell) {
+    const entries = Array.isArray(cell.entries) ? cell.entries.filter((e) => e && (e.subject || e.teacher || e.room)) : [];
+    const box = el('div', 'cell');
+    if (!entries.length) {
+      box.classList.add('empty');
+      return box;
+    }
+    if (cell.bg) {
+      box.style.background = cell.bg;
+      box.style.color = cell.color || '#000';
+    } else {
+      box.style.background = '#0b0b0b';
+    }
+    for (const entry of entries) {
+      const item = el('div', 'entry');
+      if (entry.subject) item.append(el('div', 'subj', entry.subject));
+      if (entry.teacher) item.append(el('span', 'teacher', entry.teacher));
+      if (entry.room) item.append(el('span', 'room', entry.room));
+      box.append(item);
+    }
+    return box;
+  }
+
+  function render() {
+    const wrap = $('wrap');
+    wrap.innerHTML = '';
+    const daysBox = $('days');
+    daysBox.innerHTML = '';
+    const days = data.days || [];
+    const lessons = data.lessons || [];
+    const cells = data.cells || [];
+    const startMap = new Map();
+    for (const cell of cells) startMap.set(`${cell.day}-${cell.lesson}`, cell);
+
+    const tabs = [['all', 'Все дни'], ...days.map((d, i) => [String(i), DAY_RU[d] || d])];
+    for (const [value, label] of tabs) {
+      const button = el('button', selectedDay === value ? 'active' : '', label);
+      button.type = 'button';
+      button.addEventListener('click', () => { selectedDay = value; render(); });
+      daysBox.append(button);
+    }
+
+    const scroll = el('div', 'scroll');
+    const table = el('table');
+    if (selectedDay !== 'all') {
+      const di = Number(selectedDay);
+      table.classList.add('single');
+      const thead = el('thead');
+      const hr = el('tr');
+      hr.append(el('th', '', ''));
+      hr.append(el('th', '', DAY_FULL[days[di]] || days[di]));
+      thead.append(hr);
+      table.append(thead);
+      const tbody = el('tbody');
+      const dayCells = cells.filter((c) => c.day === di).sort((a, b) => a.lesson - b.lesson);
+      const startAt = new Map(dayCells.map((c) => [c.lesson, c]));
+      const covered = new Set();
+      for (const c of dayCells) {
+        for (let k = 1; k < (c.span || 1); k += 1) covered.add(c.lesson + k);
+      }
+      for (let li = 0; li < lessons.length; li += 1) {
+        const tr = el('tr');
+        const lc = el('td', 'lesson');
+        lc.append(el('b', '', String(lessons[li].number ?? li + 1)));
+        lc.append(el('span', '', lessons[li].time || ''));
+        tr.append(lc);
+        if (covered.has(li)) continue;
+        const c = startAt.get(li);
+        const td = el('td');
+        if (c) {
+          if ((c.span || 1) > 1) td.rowSpan = c.span;
+          td.append(cellNode(c));
+        } else {
+          td.append(el('div', 'cell empty'));
+        }
+        tr.append(td);
+        tbody.append(tr);
+      }
+      table.append(tbody);
+      scroll.append(table);
+      wrap.append(scroll);
+      return;
+    }
+
+    const thead = el('thead');
+    const hr = el('tr');
+    hr.append(el('th', '', ''));
+    for (const day of days) hr.append(el('th', '', DAY_RU[day] || day));
+    thead.append(hr);
+    table.append(thead);
+    const tbody = el('tbody');
+    const coveredUntil = new Array(days.length).fill(-1);
+    for (let li = 0; li < lessons.length; li += 1) {
+      const tr = el('tr');
+      const lc = el('td', 'lesson');
+      lc.append(el('b', '', String(lessons[li].number ?? li + 1)));
+      lc.append(el('span', '', lessons[li].time || ''));
+      tr.append(lc);
+      for (let di = 0; di < days.length; di += 1) {
+        if (coveredUntil[di] > li) continue;
+        const c = startMap.get(`${di}-${li}`);
+        const td = el('td');
+        if (c) {
+          const span = Math.max(1, c.span || 1);
+          if (span > 1) td.rowSpan = span;
+          coveredUntil[di] = li + span;
+          td.append(cellNode(c));
+        } else {
+          td.append(el('div', 'cell empty'));
+        }
+        tr.append(td);
+      }
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    scroll.append(table);
+    wrap.append(scroll);
+  }
+
+  async function load() {
+    $('notice').innerHTML = '';
+    $('meta').textContent = 'Загрузка расписания…';
+    try {
+      const response = await fetch(`/api/external-timetable?url=${encodeURIComponent(baseUrl)}&klass=${encodeURIComponent(klass)}`);
+      const json = await response.json();
+      if (Array.isArray(json.classes) && json.classes.length) fillClasses(json.classes);
+      if (!json.ok) {
+        $('meta').textContent = '';
+        $('notice').append(el('div', 'notice', json.error || 'Не удалось загрузить расписание'));
+        return;
+      }
+      data = json;
+      $('meta').textContent = [json.className, json.curator ? `куратор: ${json.curator}` : null, json.updatedAt ? `обновлено: ${json.updatedAt}` : null].filter(Boolean).join(' · ');
+      render();
+    } catch (error) {
+      $('meta').textContent = '';
+      $('notice').append(el('div', 'notice', error.message || String(error)));
+    }
+  }
+
+  $('klass').addEventListener('change', (event) => {
+    klass = event.target.value;
+    selectedDay = 'all';
+    load();
+  });
+  fillClasses([klass]);
+  load();
+})();
+</script>
+</body>
+</html>
