@@ -14,7 +14,8 @@ DECODED="${DECODED:-$ROOT/work/decoded}"
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR/classes" "$OUT_DIR/dex" "$OUT_DIR/smali"
 javac -source 8 -target 8 -Xlint:-options -cp "$ANDROID_JAR" -d "$OUT_DIR/classes" "$JAVA_SRC"
-"$D8" --min-api 24 --lib "$ANDROID_JAR" --output "$OUT_DIR/dex" "$(find "$OUT_DIR/classes" -name '*.class')"
+mapfile -t CLASSES < <(find "$OUT_DIR/classes" -name '*.class')
+"$D8" --min-api 24 --lib "$ANDROID_JAR" --output "$OUT_DIR/dex" "${CLASSES[@]}"
 CP="$(find "$CMDLINE_LIB" -name '*.jar' | tr '\n' ':')"
 java -cp "$CP" com.android.tools.smali.baksmali.Main d -o "$OUT_DIR/smali" "$OUT_DIR/dex/classes.dex"
 

@@ -34,6 +34,10 @@ synthesised from responses the app can legitimately fetch.
 - **Nädalaraport (weekly report)**: instead of the white
   `weekly-reports.ekool.eu` placeholder, a custom dark report is rendered
   for the selected week (grades, homework, timetable, events).
+- **Improved native Tunniplaan**: a custom OLED timetable layer with a week
+  strip, selectable day pills, full subject names, merged double lessons,
+  parallel groups, teacher/room chips, "now/next" lesson status and manual
+  refresh. Shows only in `Kalender → Tunniplaan`.
 - **Native grade calculator**: a `Калькулятор` button appears on the
   subject screen in Päevik. It opens a native Android dialog prefilled with
   the subject's grades, target term grade, remaining assignments and
@@ -82,6 +86,10 @@ mitmproxy user CA installed and mitmproxy available in the Python env):
 ./patches/patchctl.sh status
 ./patches/patchctl.sh off
 ```
+
+`on` also starts a small watchdog that restores `adb reverse` tunnels and
+the device proxy automatically if USB reconnects or the reverse mapping is
+lost (avoids `ERR_PROXY_CONNECTION_FAILED` in WebViews).
 
 Local web client:
 

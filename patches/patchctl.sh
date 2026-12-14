@@ -7,8 +7,10 @@ CONFIG="$PATCH_DIR/config.json"
 MITMDUMP="${MITMDUMP:-/tmp/opencode/mitm-venv/bin/mitmdump}"
 CONFDIR="${MITM_CONFDIR:-/tmp/opencode/mitm-conf}"
 PIDFILE="/tmp/opencode/mkool-patches.pid"
+WATCHPID="/tmp/opencode/mkool-patches-watch.pid"
 MITMLOG="/tmp/opencode/mkool-patches-mitm.log"
 PATCHLOG="/tmp/opencode/mkool-patches.log"
+WATCHLOG="/tmp/opencode/mkool-patches-watch.log"
 ADB="${ADB:-adb}"
 CLIENT_URL="http://127.0.0.1:8787"
 
@@ -21,6 +23,44 @@ ensure_client_server() {
   if command -v node >/dev/null 2>&1; then
     (cd "$ROOT/client" && nohup node server.mjs >/tmp/opencode/mkool-lite.log 2>&1 & echo $! >/tmp/opencode/mkool-lite.pid)
     sleep 1
+  fi
+}
+
+ensure_links() {
+  ensure_client_server
+  if [ "$($ADB get-state 2>/dev/null || true)" = "device" ]; then
+    local reverses
+    reverses="$($ADB reverse --list 2>/dev/null || true)"
+    if ! echo "$reverses" | grep -q "tcp:8080 tcp:8080"; then
+      $ADB reverse tcp:8080 tcp:8080 >/dev/null 2>&1 || true
+    fi
+    if ! echo "$reverses" | grep -q "tcp:8787 tcp:8787"; then
+      $ADB reverse tcp:8787 tcp:8787 >/dev/null 2>&1 || true
+    fi
+    local proxy
+    proxy="$($ADB shell settings get global http_proxy 2>/dev/null | tr -d '\r')"
+    if [ "$proxy" != "127.0.0.1:8080" ]; then
+      $ADB shell settings put global http_proxy 127.0.0.1:8080 >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
+start_watchdog() {
+  if [ -f "$WATCHPID" ] && kill -0 "$(cat "$WATCHPID")" 2>/dev/null; then
+    return 0
+  fi
+  nohup "$0" _watch >"$WATCHLOG" 2>&1 &
+  echo $! >"$WATCHPID"
+}
+
+stop_watchdog() {
+  if [ -f "$WATCHPID" ]; then
+    local wpid
+    wpid="$(cat "$WATCHPID")"
+    if kill -0 "$wpid" 2>/dev/null; then
+      kill "$wpid" || true
+    fi
+    rm -f "$WATCHPID"
   fi
 }
 
@@ -43,18 +83,18 @@ start() {
     echo $! >"$PIDFILE"
     sleep 1.2
   fi
+  ensure_links
+  start_watchdog
   if [ "$($ADB get-state 2>/dev/null || true)" = "device" ]; then
-    $ADB reverse tcp:8080 tcp:8080 >/dev/null
-    $ADB reverse tcp:8787 tcp:8787 >/dev/null
-    $ADB shell settings put global http_proxy 127.0.0.1:8080 >/dev/null
-    echo "phone: proxy 127.0.0.1:8080 on, reverse 8080/8787 on"
+    echo "phone: proxy 127.0.0.1:8080 on, reverse 8080/8787 on, watchdog running"
   else
-    echo "phone: adb device not connected, proxy not set"
+    echo "phone: adb device not connected, proxy not set (watchdog will reconnect)"
   fi
   echo "patches: $(cat "$CONFIG")"
 }
 
 stop() {
+  stop_watchdog
   if [ "$($ADB get-state 2>/dev/null || true)" = "device" ]; then
     $ADB shell settings put global http_proxy :0 >/dev/null 2>&1 || true
     $ADB reverse --remove tcp:8080 >/dev/null 2>&1 || true
@@ -78,6 +118,11 @@ status() {
     echo "mitmdump: running (pid $(cat "$PIDFILE"))"
   else
     echo "mitmdump: stopped"
+  fi
+  if [ -f "$WATCHPID" ] && kill -0 "$(cat "$WATCHPID")" 2>/dev/null; then
+    echo "watchdog: running (pid $(cat "$WATCHPID"))"
+  else
+    echo "watchdog: stopped"
   fi
   echo "config: $(cat "$CONFIG")"
   if [ "$($ADB get-state 2>/dev/null || true)" = "device" ]; then
@@ -115,6 +160,12 @@ case "${1:-status}" in
   off|stop) stop ;;
   status) status ;;
   restart) stop; start ;;
+  _watch)
+    while true; do
+      ensure_links
+      sleep 2
+    done
+    ;;
   set)
     if [ $# -lt 3 ]; then echo "usage: $0 set <key> <value>"; exit 1; fi
     set_value "$2" "$3"

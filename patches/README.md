@@ -18,6 +18,9 @@ The phone already trusts the user CA from `/tmp/opencode/mitm-conf`
 
 `patchctl.sh` starts mitmdump, runs `adb reverse tcp:8080 tcp:8080` and
 `adb reverse tcp:8787 tcp:8787`, then sets global `http_proxy=127.0.0.1:8080`.
+A background watchdog re-checks the tunnel and proxy every 2 seconds while
+patches are enabled, restoring them after USB/network reconnects. `status`
+shows whether the watchdog is running.
 
 ## Patches (`patches/config.json`)
 
@@ -51,6 +54,9 @@ It provides:
   avatar, settings icon and title pass through to the native controls);
 - floating `Калькулятор` button and native grade calculator dialog on the
   subject screen;
+- custom native timetable overlay on `Kalender → Tunniplaan`: week strip,
+  day pills, full subject names, merged double lessons, parallel groups,
+  room chips, now/next status and refresh;
 - max refresh-rate request (120 Hz).
 
 The banner image lives at `work/decoded/assets/banner_test.jpg` and is

@@ -33,6 +33,10 @@ vastustest, mille rakendus saab seaduslikult kätte.
 - **Nädalaraport**: valge `weekly-reports.ekool.eu` asemel kuvatakse
   valitud nädala jaoks oma tume raport (hinded, kodutööd, tunniplaan,
   sündmused).
+- **Täiustatud natiivne Tunniplaan**: oma OLED-tunniplaanikiht nädalariba,
+  valitavate päevapillide, ainete täisnimede, ühendatud paaristundide,
+  paralleelrühmade, õpetaja/klassi siltide, "praegu/järgmine" oleku ja
+  käsitsi värskendusega. Kuvatakse ainult `Kalender → Tunniplaan` all.
 - **Natiivne hindekalkulaator**: Päevikus ainelehel ilmub nupp
   `Калькулятор`. See avab natiivse Androidi dialoogi aine hinnetega,
   trimesteri siht hindega, järelejäänud tööde arvuga ja vajalike hinnetega.
@@ -81,6 +85,10 @@ mitmproxy kasutajasertifikaati ja mitmproxy't Pythoni keskkonnas):
 ./patches/patchctl.sh status
 ./patches/patchctl.sh off
 ```
+
+`on` käivitab ka väikese valvuri, mis taastab `adb reverse` tunnelid ja
+seadme puhverserveri, kui USB ühendub uuesti või reverse-kaardistus kaob
+(aitab vältida `ERR_PROXY_CONNECTION_FAILED` viga WebView'des).
 
 Kohalik veebiklient:
 

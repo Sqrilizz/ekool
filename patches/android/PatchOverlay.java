@@ -22,13 +22,24 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.Proxy;
+import java.net.URL;
+import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Calendar;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -40,6 +51,9 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             "Оценка за задание", "Контрольная работа", "Оценка за урок", "Оценка за триместр"
     ));
     private static final int[] TARGET_ORDER = {5, 4, 3, 2};
+    private static final String TIMETABLE_URL = "https://laagna.tln.edu.ee/oppetoo/tunniplaan/";
+    private static final String TIMETABLE_CLASS = "9B";
+    private static final String TIMETABLE_ENDPOINT = "http://127.0.0.1:8787/api/external-timetable";
     private static PatchOverlay instance;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Activity currentActivity;
@@ -49,6 +63,12 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
     private android.graphics.Bitmap bannerBitmap;
     private String lastGrades = "";
     private Dialog activeDialog;
+    private FrameLayout timetableOverlay;
+    private JSONObject timetableData;
+    private String timetableError = "";
+    private boolean timetableLoading = false;
+    private long timetableLoadedAt = 0L;
+    private int timetableDay = -1;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -133,6 +153,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             dismissCalculator();
             removeBanner();
             removeButton();
+            removeTimetableOverlay();
             currentActivity = null;
         }
     }
@@ -185,6 +206,19 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         bannerKey = "";
     }
 
+    private void removeTimetableOverlay() {
+        if (timetableOverlay != null && timetableOverlay.getParent() instanceof ViewGroup) {
+            ((ViewGroup) timetableOverlay.getParent()).removeView(timetableOverlay);
+        }
+        timetableOverlay = null;
+    }
+
+    private void hideTimetableOverlay() {
+        if (timetableOverlay != null) {
+            timetableOverlay.setVisibility(View.GONE);
+        }
+    }
+
     private void refresh() {
         Activity activity = currentActivity;
         if (activity == null || activity.isFinishing()) {
@@ -219,6 +253,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 if (bannerView != null) {
                     bannerView.setVisibility(View.GONE);
                 }
+                hideTimetableOverlay();
                 bannerKey = "";
                 return;
             }
@@ -253,6 +288,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 if (bannerView != null) {
                     bannerView.setVisibility(View.GONE);
                 }
+                hideTimetableOverlay();
                 bannerKey = "";
                 return;
             }
@@ -262,6 +298,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             if (bannerView != null) {
                 bannerView.setVisibility(View.GONE);
             }
+            hideTimetableOverlay();
             bannerKey = "";
             return;
         }
@@ -278,6 +315,8 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         }
         bannerView.setVisibility(View.VISIBLE);
         bannerView.bringToFront();
+        boolean showTimetable = "Kalender".equals(topTitle) && isTimetableTabActive(activity, decor);
+        updateTimetableOverlay(activity, decor, showTimetable);
     }
 
     private boolean isMainTitle(String title) {
@@ -579,6 +618,688 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         lp.topMargin = statusBarHeight(activity);
         container.setLayoutParams(lp);
         return container;
+    }
+
+    private static final String[] TT_DAYS_SHORT = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
+    private static final String[] TT_DAYS_FULL = {"Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"};
+    private static final String[] TT_MONTHS = {"января", "февраля", "марта", "апреля", "мая", "июня",
+            "июля", "августа", "сентября", "октября", "ноября", "декабря"};
+
+    private boolean isTimetableTabActive(Activity activity, ViewGroup decor) {
+        int statusBar = statusBarHeight(activity);
+        try {
+            return scanTimetableTab(decor, statusBar, statusBar + dp(120));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private boolean scanTimetableTab(View view, int minY, int maxY) {
+        if (view == null || view == bannerView || view == button || view == timetableOverlay) {
+            return false;
+        }
+        if (view instanceof TextView && view.isShown()) {
+            CharSequence cs = ((TextView) view).getText();
+            if (cs != null && "Tunniplaan".equals(cs.toString().trim())) {
+                int[] loc = new int[2];
+                view.getLocationOnScreen(loc);
+                if (loc[1] >= minY && loc[1] <= maxY) {
+                    if (isViewSelected(view)) {
+                        return true;
+                    }
+                    int color = ((TextView) view).getCurrentTextColor();
+                    if (Color.blue(color) > 150 && Color.blue(color) - Color.red(color) > 50) {
+                        return true;
+                    }
+                }
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (scanTimetableTab(group.getChildAt(i), minY, maxY)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isViewSelected(View view) {
+        View current = view;
+        for (int i = 0; i < 3 && current != null; i++) {
+            if (current.isSelected()) {
+                return true;
+            }
+            android.view.ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+        return false;
+    }
+
+    private void updateTimetableOverlay(final Activity activity, ViewGroup decor, boolean show) {
+        if (!show) {
+            hideTimetableOverlay();
+            return;
+        }
+        if (timetableOverlay == null) {
+            timetableOverlay = new FrameLayout(activity);
+            timetableOverlay.setBackgroundColor(Color.parseColor("#000000"));
+            timetableOverlay.setClickable(true);
+            timetableOverlay.setElevation(dp(5));
+            int top = statusBarHeight(activity) + dp(122);
+            int height = activity.getResources().getDisplayMetrics().heightPixels - top - dp(96);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.max(dp(200), height));
+            lp.gravity = Gravity.TOP;
+            lp.topMargin = top;
+            decor.addView(timetableOverlay, lp);
+            renderTimetable(activity);
+        }
+        timetableOverlay.setVisibility(View.VISIBLE);
+        timetableOverlay.bringToFront();
+        long now = System.currentTimeMillis();
+        if (!timetableLoading && (timetableData == null || now - timetableLoadedAt > 120000L)) {
+            loadTimetable(activity);
+        }
+    }
+
+    private void loadTimetable(final Activity activity) {
+        if (timetableLoading) {
+            return;
+        }
+        timetableLoading = true;
+        if (timetableOverlay != null && timetableData == null) {
+            renderTimetable(activity);
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                JSONObject parsed = null;
+                String error = "";
+                HttpURLConnection conn = null;
+                BufferedReader reader = null;
+                try {
+                    String endpoint = TIMETABLE_ENDPOINT
+                            + "?url=" + URLEncoder.encode(TIMETABLE_URL, "UTF-8")
+                            + "&klass=" + URLEncoder.encode(TIMETABLE_CLASS, "UTF-8");
+                    conn = (HttpURLConnection) new URL(endpoint).openConnection(Proxy.NO_PROXY);
+                    conn.setConnectTimeout(4000);
+                    conn.setReadTimeout(40000);
+                    conn.setRequestProperty("Accept", "application/json");
+                    int code = conn.getResponseCode();
+                    java.io.InputStream stream = code >= 200 && code < 400
+                            ? conn.getInputStream() : conn.getErrorStream();
+                    if (stream == null) {
+                        throw new java.io.IOException("HTTP " + code);
+                    }
+                    reader = new BufferedReader(new InputStreamReader(stream, "UTF-8"));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        sb.append(line);
+                    }
+                    JSONObject obj = new JSONObject(sb.toString());
+                    if (obj.optBoolean("ok", false)) {
+                        parsed = obj;
+                    } else {
+                        error = obj.optString("error", "Ошибка расписания");
+                    }
+                } catch (Throwable t) {
+                    error = t.getMessage() == null ? t.toString() : t.getMessage();
+                } finally {
+                    try {
+                        if (reader != null) {
+                            reader.close();
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    if (conn != null) {
+                        conn.disconnect();
+                    }
+                }
+                final JSONObject result = parsed;
+                final String failure = error;
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        timetableLoading = false;
+                        timetableLoadedAt = System.currentTimeMillis();
+                        if (result != null) {
+                            timetableData = result;
+                            timetableError = "";
+                        } else if (timetableData == null) {
+                            timetableError = failure == null || failure.length() == 0
+                                    ? "Проверь, что запущен patchctl / локальный сервер 127.0.0.1:8787"
+                                    : failure;
+                        }
+                        if (activity == currentActivity && timetableOverlay != null
+                                && timetableOverlay.getVisibility() == View.VISIBLE) {
+                            renderTimetable(activity);
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private String timetableWeekRange(Calendar monday) {
+        Calendar end = (Calendar) monday.clone();
+        end.add(Calendar.DAY_OF_MONTH, 6);
+        int m1 = monday.get(Calendar.MONTH);
+        int m2 = end.get(Calendar.MONTH);
+        if (m1 == m2) {
+            return monday.get(Calendar.DAY_OF_MONTH) + "–" + end.get(Calendar.DAY_OF_MONTH) + " " + TT_MONTHS[m1];
+        }
+        return monday.get(Calendar.DAY_OF_MONTH) + " " + TT_MONTHS[m1]
+                + " – " + end.get(Calendar.DAY_OF_MONTH) + " " + TT_MONTHS[m2];
+    }
+
+    private String lessonsWord(int count) {
+        int mod10 = count % 10;
+        int mod100 = count % 100;
+        if (mod10 == 1 && mod100 != 11) {
+            return "урок";
+        }
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+            return "урока";
+        }
+        return "уроков";
+    }
+
+    private boolean timetableCellHasContent(JSONObject cell) {
+        if (cell == null) {
+            return false;
+        }
+        JSONArray entries = cell.optJSONArray("entries");
+        if (entries == null) {
+            return false;
+        }
+        for (int i = 0; i < entries.length(); i++) {
+            JSONObject entry = entries.optJSONObject(i);
+            if (entry == null) {
+                continue;
+            }
+            if (entry.optString("subject", "").trim().length() > 0
+                    || entry.optString("teacher", "").trim().length() > 0
+                    || entry.optString("room", "").trim().length() > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int countTimetableCells(int day, JSONArray cells) {
+        if (cells == null) {
+            return 0;
+        }
+        int count = 0;
+        for (int i = 0; i < cells.length(); i++) {
+            JSONObject cell = cells.optJSONObject(i);
+            if (cell != null && cell.optInt("day", -1) == day && timetableCellHasContent(cell)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private String subjectDisplayName(String code) {
+        if (code == null) {
+            return "Урок";
+        }
+        String value = code.trim();
+        if (value.length() == 0) {
+            return "Урок";
+        }
+        if ("ÜÕ".equals(value)) return "Ühiskonnaõpetus";
+        if ("A".equals(value)) return "Ajalugu";
+        if ("EK".equals(value)) return "Eesti keel";
+        if ("F".equals(value)) return "Füüsika";
+        if ("G".equals(value)) return "Geograafia";
+        if ("B".equals(value)) return "Bioloogia";
+        if ("K".equals(value)) return "Keemia";
+        if ("M".equals(value)) return "Matemaatika";
+        if ("IK".equals(value)) return "Inglise keel";
+        if ("VK".equals(value)) return "Vene keel";
+        if ("KLJ".equals(value)) return "Klassijuhataja tund";
+        if ("MÕ".equals(value)) return "Muusikaõpetus";
+        if ("TÕ".equals(value)) return "Tööõpetus";
+        return value;
+    }
+
+    private String[] splitTimeRange(String value) {
+        if (value == null) {
+            return null;
+        }
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("^\\s*(\\d{1,2}):(\\d{2})\\s*-\\s*(\\d{1,2}):(\\d{2})\\s*$")
+                .matcher(value);
+        if (!matcher.matches()) {
+            return null;
+        }
+        return new String[]{matcher.group(1), matcher.group(2), matcher.group(3), matcher.group(4)};
+    }
+
+    private String[] timetableCellTime(JSONObject cell, JSONArray lessons) {
+        int index = cell.optInt("lesson", 0);
+        int span = Math.max(1, cell.optInt("span", 1));
+        String first = "";
+        String last = "";
+        if (lessons != null) {
+            JSONObject firstLesson = lessons.optJSONObject(index);
+            if (firstLesson != null) {
+                first = firstLesson.optString("time", "");
+            }
+            int endIndex = Math.min(index + span - 1, lessons.length() - 1);
+            JSONObject lastLesson = lessons.optJSONObject(endIndex);
+            if (lastLesson != null) {
+                last = lastLesson.optString("time", "");
+            }
+        }
+        String start = "";
+        String end = "";
+        String[] firstParts = splitTimeRange(first);
+        if (firstParts != null) {
+            start = firstParts[0] + ":" + firstParts[1];
+            end = firstParts[2] + ":" + firstParts[3];
+        }
+        String[] lastParts = splitTimeRange(last);
+        if (lastParts != null) {
+            end = lastParts[2] + ":" + lastParts[3];
+        }
+        return new String[]{start, end};
+    }
+
+    private int timeToMinutes(String value) {
+        if (value == null) {
+            return -1;
+        }
+        String[] parts = value.split(":");
+        if (parts.length != 2) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(parts[0].trim()) * 60 + Integer.parseInt(parts[1].trim());
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    private void renderTimetable(final Activity activity) {
+        if (timetableOverlay == null) {
+            return;
+        }
+        timetableOverlay.removeAllViews();
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(12), dp(8), dp(12), dp(4));
+        root.setBackgroundColor(Color.parseColor("#000000"));
+        timetableOverlay.addView(root, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        Calendar today = Calendar.getInstance();
+        int todayIndex = (today.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+        if (timetableDay < 0) {
+            timetableDay = todayIndex <= 4 ? todayIndex : 0;
+        }
+        Calendar monday = (Calendar) today.clone();
+        monday.add(Calendar.DAY_OF_MONTH, -todayIndex);
+        Calendar selectedDate = (Calendar) monday.clone();
+        selectedDate.add(Calendar.DAY_OF_MONTH, timetableDay);
+
+        String className = timetableData != null ? timetableData.optString("className", "") : "";
+        if (className == null || className.length() == 0) {
+            className = TIMETABLE_CLASS;
+        }
+
+        LinearLayout header = new LinearLayout(activity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titles = new LinearLayout(activity);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(label(activity, className + " · " + timetableWeekRange(monday), 19f,
+                Color.parseColor("#F3F4F6"), true));
+        String updated = timetableData != null ? timetableData.optString("updatedAt", "") : "";
+        String subtitle;
+        if (timetableLoading) {
+            subtitle = "Обновление…";
+        } else if (timetableError.length() > 0 && timetableData == null) {
+            subtitle = "Нет связи с расписанием";
+        } else if (updated.length() > 0) {
+            subtitle = "Обновлено: " + updated;
+        } else {
+            subtitle = "Расписание школы";
+        }
+        titles.addView(label(activity, subtitle, 11f, Color.parseColor("#7D848B"), false));
+        header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView refresh = label(activity, "⟳", 22f, Color.parseColor("#9CA3AF"), true);
+        refresh.setGravity(Gravity.CENTER);
+        refresh.setPadding(dp(10), dp(2), dp(4), dp(2));
+        refresh.setClickable(true);
+        refresh.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                loadTimetable(activity);
+            }
+        });
+        header.addView(refresh, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        headerLp.bottomMargin = dp(8);
+        root.addView(header, headerLp);
+
+        final JSONArray cells = timetableData != null ? timetableData.optJSONArray("cells") : null;
+        int todaySelected = todayIndex;
+        HorizontalScrollView daysScroll = new HorizontalScrollView(activity);
+        daysScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout pills = new LinearLayout(activity);
+        pills.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 7; i++) {
+            final int dayIndex = i;
+            Calendar day = (Calendar) monday.clone();
+            day.add(Calendar.DAY_OF_MONTH, i);
+            boolean selected = i == timetableDay;
+            boolean isToday = i == todaySelected;
+            boolean hasLessons = countTimetableCells(i, cells) > 0;
+            LinearLayout pill = new LinearLayout(activity);
+            pill.setOrientation(LinearLayout.VERTICAL);
+            pill.setGravity(Gravity.CENTER_HORIZONTAL);
+            pill.setPadding(dp(4), dp(6), dp(4), dp(4));
+            pill.setBackground(rounded(selected ? Color.parseColor("#12323A") : Color.parseColor("#0A0A0A"),
+                    selected ? Color.parseColor("#2B6A74") : Color.parseColor("#1A1A1A"), 12));
+            pill.setClickable(true);
+            pill.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    timetableDay = dayIndex;
+                    renderTimetable(activity);
+                }
+            });
+            TextView dayLabel = label(activity, TT_DAYS_SHORT[i], 10f,
+                    selected ? Color.parseColor("#8FE3E5")
+                            : (isToday ? Color.parseColor("#8FCBFF") : Color.parseColor("#8F969E")), false);
+            pill.addView(dayLabel);
+            TextView dateLabel = label(activity, String.valueOf(day.get(Calendar.DAY_OF_MONTH)), 17f,
+                    selected ? Color.parseColor("#EFFFFF") : Color.parseColor("#E7E9EC"), true);
+            pill.addView(dateLabel);
+            View dot = new View(activity);
+            GradientDrawable dotBg = new GradientDrawable();
+            dotBg.setShape(GradientDrawable.OVAL);
+            dotBg.setColor(hasLessons
+                    ? (selected ? Color.parseColor("#8FE3E5") : Color.parseColor("#4E9FE8"))
+                    : Color.TRANSPARENT);
+            dot.setBackground(dotBg);
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(5), dp(5));
+            dotLp.topMargin = dp(2);
+            pill.addView(dot, dotLp);
+            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(dp(44), dp(64));
+            pillLp.rightMargin = dp(3);
+            pills.addView(pill, pillLp);
+        }
+        daysScroll.addView(pills, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(daysScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout dayHeading = new LinearLayout(activity);
+        dayHeading.setOrientation(LinearLayout.HORIZONTAL);
+        dayHeading.setGravity(Gravity.CENTER_VERTICAL);
+        String fullDate = TT_DAYS_FULL[timetableDay] + ", " + selectedDate.get(Calendar.DAY_OF_MONTH)
+                + " " + TT_MONTHS[selectedDate.get(Calendar.MONTH)];
+        dayHeading.addView(label(activity, fullDate, 15f, Color.parseColor("#E7E9EC"), true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        int lessonCount = countTimetableCells(timetableDay, cells);
+        TextView countLabel = label(activity, lessonCount == 0 ? "нет уроков"
+                : lessonCount + " " + lessonsWord(lessonCount), 12f, Color.parseColor("#8F969E"), false);
+        dayHeading.addView(countLabel);
+        LinearLayout.LayoutParams dayHeadLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dayHeadLp.topMargin = dp(10);
+        dayHeadLp.bottomMargin = dp(8);
+        root.addView(dayHeading, dayHeadLp);
+
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout list = new LinearLayout(activity);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, 0, 0, dp(12));
+        scroll.addView(list, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        if (timetableData == null) {
+            if (timetableError.length() > 0) {
+                LinearLayout errorCard = new LinearLayout(activity);
+                errorCard.setOrientation(LinearLayout.VERTICAL);
+                errorCard.setPadding(dp(16), dp(16), dp(16), dp(16));
+                errorCard.setBackground(rounded(Color.parseColor("#0C0C0C"), Color.parseColor("#1A1A1A"), 14));
+                errorCard.addView(label(activity, "Не удалось загрузить расписание", 15f,
+                        Color.parseColor("#F3F4F6"), true));
+                TextView detail = label(activity, timetableError + "\nПроверь, что запущен patchctl и локальный сервер 127.0.0.1:8787.", 12f,
+                        Color.parseColor("#9CA3AF"), false);
+                detail.setPadding(0, dp(6), 0, dp(10));
+                errorCard.addView(detail);
+                TextView retry = label(activity, "Повторить", 13f, Color.parseColor("#E7E9EC"), true);
+                retry.setGravity(Gravity.CENTER);
+                retry.setPadding(dp(14), dp(8), dp(14), dp(8));
+                retry.setBackground(rounded(Color.parseColor("#12323A"), Color.parseColor("#2B6A74"), 10));
+                retry.setClickable(true);
+                retry.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        timetableError = "";
+                        timetableLoadedAt = 0L;
+                        timetableLoading = false;
+                        renderTimetable(activity);
+                        loadTimetable(activity);
+                    }
+                });
+                errorCard.addView(retry, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                list.addView(errorCard, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            } else {
+                TextView loading = label(activity, "Загрузка расписания…", 14f, Color.parseColor("#8F969E"), false);
+                loading.setGravity(Gravity.CENTER);
+                loading.setPadding(0, dp(48), 0, dp(48));
+                list.addView(loading, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            return;
+        }
+
+        JSONArray lessons = timetableData.optJSONArray("lessons");
+        List<JSONObject> dayCells = new ArrayList<JSONObject>();
+        if (cells != null) {
+            for (int i = 0; i < cells.length(); i++) {
+                JSONObject cell = cells.optJSONObject(i);
+                if (cell != null && cell.optInt("day", -1) == timetableDay && timetableCellHasContent(cell)) {
+                    dayCells.add(cell);
+                }
+            }
+        }
+        java.util.Collections.sort(dayCells, new java.util.Comparator<JSONObject>() {
+            @Override
+            public int compare(JSONObject a, JSONObject b) {
+                return a.optInt("lesson", 0) - b.optInt("lesson", 0);
+            }
+        });
+        boolean isToday = selectedDate.get(Calendar.YEAR) == today.get(Calendar.YEAR)
+                && selectedDate.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR);
+        int nowMinutes = today.get(Calendar.HOUR_OF_DAY) * 60 + today.get(Calendar.MINUTE);
+        int activeIndex = -1;
+        int nextIndex = -1;
+        if (isToday) {
+            for (int i = 0; i < dayCells.size(); i++) {
+                String[] times = timetableCellTime(dayCells.get(i), lessons);
+                int startMinutes = timeToMinutes(times[0]);
+                int endMinutes = timeToMinutes(times[1]);
+                if (startMinutes >= 0 && endMinutes >= 0 && nowMinutes >= startMinutes && nowMinutes < endMinutes) {
+                    activeIndex = i;
+                    break;
+                }
+                if (startMinutes >= 0 && nowMinutes < startMinutes && nextIndex < 0) {
+                    nextIndex = i;
+                }
+            }
+        }
+        if (dayCells.isEmpty()) {
+            LinearLayout emptyCard = new LinearLayout(activity);
+            emptyCard.setOrientation(LinearLayout.VERTICAL);
+            emptyCard.setGravity(Gravity.CENTER);
+            emptyCard.setPadding(dp(16), dp(28), dp(16), dp(28));
+            emptyCard.setBackground(rounded(Color.parseColor("#0C0C0C"), Color.parseColor("#1A1A1A"), 14));
+            emptyCard.addView(label(activity, "Уроков нет", 14f, Color.parseColor("#8F969E"), false));
+            list.addView(emptyCard, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            return;
+        }
+        for (int i = 0; i < dayCells.size(); i++) {
+            JSONObject cell = dayCells.get(i);
+            String status = null;
+            if (i == activeIndex) {
+                status = "сейчас";
+            } else if (activeIndex < 0 && i == nextIndex) {
+                status = "далее";
+            }
+            View card = createTimetableCard(activity, cell, lessons, status);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(8);
+            list.addView(card, lp);
+        }
+    }
+
+    private View createTimetableCard(Activity activity, JSONObject cell, JSONArray lessons, String status) {
+        int lessonIndex = cell.optInt("lesson", 0);
+        int span = Math.max(1, cell.optInt("span", 1));
+        String[] times = timetableCellTime(cell, lessons);
+        String lessonLabel = span > 1
+                ? (lessonIndex + 1) + "–" + (lessonIndex + span)
+                : String.valueOf(lessonIndex + 1);
+
+        FrameLayout card = new FrameLayout(activity);
+        card.setBackground(rounded(Color.parseColor("#0C0C0C"), Color.parseColor("#1A1A1A"), 14));
+        card.setClipToOutline(true);
+
+        int accentColor = Color.parseColor("#2E6E78");
+        String bgText = cell.optString("bg", "");
+        if (bgText != null && bgText.length() > 0) {
+            try {
+                accentColor = Color.parseColor(bgText);
+            } catch (Throwable ignored) {
+            }
+        }
+        View accent = new View(activity);
+        accent.setBackgroundColor(accentColor);
+        FrameLayout.LayoutParams accentLp = new FrameLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT);
+        accentLp.gravity = Gravity.START;
+        card.addView(accent, accentLp);
+
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(11), dp(10), dp(11));
+        FrameLayout.LayoutParams rowLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        card.addView(row, rowLp);
+
+        LinearLayout left = new LinearLayout(activity);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView startView = label(activity, times[0].length() > 0 ? times[0] : "—", 14f,
+                Color.parseColor("#F3F4F6"), true);
+        left.addView(startView);
+        if (times[1].length() > 0) {
+            left.addView(label(activity, times[1], 11f, Color.parseColor("#8F969E"), false));
+        }
+        TextView badge = label(activity, "№ " + lessonLabel, 10f, Color.parseColor("#C7CDD3"), true);
+        badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+        badge.setBackground(rounded(Color.parseColor("#171717"), Color.parseColor("#262626"), 6));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        badgeLp.topMargin = dp(5);
+        left.addView(badge, badgeLp);
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.WRAP_CONTENT);
+        leftLp.rightMargin = dp(8);
+        row.addView(left, leftLp);
+
+        LinearLayout middle = new LinearLayout(activity);
+        middle.setOrientation(LinearLayout.VERTICAL);
+        if (status != null) {
+            boolean active = "сейчас".equals(status);
+            TextView chip = label(activity, active ? "СЕЙЧАС" : "ДАЛЕЕ", 9f,
+                    active ? Color.parseColor("#6EE7A8") : Color.parseColor("#8FCBFF"), true);
+            chip.setPadding(dp(7), dp(2), dp(7), dp(2));
+            chip.setBackground(rounded(active ? Color.parseColor("#123B26") : Color.parseColor("#102A3D"), 0, 7));
+            LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            chipLp.bottomMargin = dp(4);
+            middle.addView(chip, chipLp);
+        }
+
+        JSONArray entries = cell.optJSONArray("entries");
+        int entryCount = entries != null ? entries.length() : 0;
+        if (entryCount == 0) {
+            middle.addView(label(activity, "—", 16f, Color.parseColor("#F3F4F6"), true));
+        } else {
+            String lastSubject = null;
+            for (int i = 0; i < entryCount; i++) {
+                JSONObject entry = entries.optJSONObject(i);
+                if (entry == null) {
+                    continue;
+                }
+                String subject = entry.optString("subject", "").trim();
+                String teacher = entry.optString("teacher", "").trim();
+                String room = entry.optString("room", "").trim();
+                if (!subject.equals(lastSubject)) {
+                    if (lastSubject != null) {
+                        View spacer = new View(activity);
+                        LinearLayout.LayoutParams spacerLp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, dp(6));
+                        middle.addView(spacer, spacerLp);
+                    }
+                    middle.addView(label(activity, subjectDisplayName(subject), 17f,
+                            Color.parseColor("#F3F4F6"), true));
+                    lastSubject = subject;
+                }
+                LinearLayout entryRow = new LinearLayout(activity);
+                entryRow.setOrientation(LinearLayout.HORIZONTAL);
+                entryRow.setGravity(Gravity.CENTER_VERTICAL);
+                if (entryCount > 1) {
+                    TextView group = label(activity, String.valueOf(i + 1), 10f,
+                            Color.parseColor("#93C5FD"), true);
+                    group.setGravity(Gravity.CENTER);
+                    GradientDrawable groupBg = new GradientDrawable();
+                    groupBg.setShape(GradientDrawable.OVAL);
+                    groupBg.setColor(Color.parseColor("#1F2937"));
+                    group.setBackground(groupBg);
+                    LinearLayout.LayoutParams groupLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+                    groupLp.rightMargin = dp(6);
+                    entryRow.addView(group, groupLp);
+                }
+                TextView teacherView = label(activity, teacher.length() > 0 ? teacher : "—", 13f,
+                        Color.parseColor("#A7AEB5"), false);
+                entryRow.addView(teacherView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                if (room.length() > 0) {
+                    TextView roomView = label(activity, room, 11f, Color.parseColor("#E7E9EC"), true);
+                    roomView.setPadding(dp(7), dp(2), dp(7), dp(2));
+                    roomView.setBackground(rounded(Color.parseColor("#171717"), Color.parseColor("#2A2A2A"), 6));
+                    LinearLayout.LayoutParams roomLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    roomLp.leftMargin = dp(8);
+                    entryRow.addView(roomView, roomLp);
+                }
+                LinearLayout.LayoutParams entryLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                entryLp.topMargin = dp(4);
+                middle.addView(entryRow, entryLp);
+            }
+        }
+        row.addView(middle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return card;
     }
 
     private TextView createButton(final Activity activity) {
