@@ -45,9 +45,15 @@ synthesised from responses the app can legitimately fetch.
 - **120 Hz**: the app window requests the display's highest supported
   refresh rate (`preferredRefreshRate`, `preferredDisplayModeId`,
   `View.setRequestedFrameRate`, `Window.setFrameRate`).
+- **Built-in native API patches (no proxy needed)**: an in-APK OkHttp
+  interceptor patches `/legacy/person` (premium/role flags), synthesises
+  `gradesheet`/`grades` from the real feed, `absences90Days`/absence
+  details from feed notes and `timetable` directly from the school's
+  Untis page. Päevik, Puudumised and Tunniplaan work on any network
+  without MITM, USB or a PC.
 - **Premium flags and ad blocking** via a local MITM proxy
-  (`patches/addon.py`): patches `mKoolActivated`/`premium` and returns
-  `204` for ad/mediation hosts.
+  (`patches/addon.py`) as the remaining optional layer (weekly report
+  analogue and ad-host blocking); can be replaced by in-APK hooks later.
 - **mKool Lite** (`client/`): dependency-free local web client with OAuth
   PKCE, feed-based journal and archive, calculator, Untis timetable and an
   API console.

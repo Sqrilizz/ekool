@@ -1,0 +1,907 @@
+package eu.ekool.app;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TimeZone;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class NativePatch {
+    private static final String APP_VERSION = "7.6.8";
+    private static final String API_BASE = "https://api-v2.ekool.eu";
+    private static final String DEFAULT_TIMETABLE_URL = "https://laagna.tln.edu.ee/oppetoo/tunniplaan/";
+    private static final String TIMETABLE_CLASS = "9B";
+    private static final long FEED_CACHE_MS = 30000L;
+
+    private static String authHeader = "";
+    private static String timetableUrl = DEFAULT_TIMETABLE_URL;
+
+    private static String feedRole = "";
+    private static long feedAt = 0L;
+    private static JSONArray feedItems;
+
+    private static String semesterRole = "";
+    private static long semesterAt = 0L;
+    private static final Map<String, Object> semesterMap = new HashMap<String, Object>();
+
+    private NativePatch() {
+    }
+
+    public static void install() {
+        try {
+            Class<?> provider = Class.forName("com.facebook.react.modules.network.OkHttpClientProvider");
+            Class<?> factoryIface = Class.forName("com.facebook.react.modules.network.OkHttpClientFactory");
+            Object factory = Proxy.newProxyInstance(factoryIface.getClassLoader(),
+                    new Class<?>[]{factoryIface},
+                    new InvocationHandler() {
+                        @Override
+                        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+                            if ("createNewNetworkModuleClient".equals(method.getName())) {
+                                return buildNativeClient();
+                            }
+                            return null;
+                        }
+                    });
+            Method setter = provider.getMethod("setOkHttpClientFactory", factoryIface);
+            setter.invoke(null, factory);
+            android.util.Log.e("MkoolNative", "OkHttp factory installed");
+        } catch (Throwable error) {
+            android.util.Log.e("MkoolNative", "install failed", error);
+        }
+    }
+
+    private static Object buildNativeClient() throws Exception {
+        Class<?> provider = Class.forName("com.facebook.react.modules.network.OkHttpClientProvider");
+        Class<?> builderClass = Class.forName("L7.K");
+        Class<?> clientClass = Class.forName("L7.L");
+        Object builder = provider.getMethod("createClientBuilder").invoke(null);
+        Object interceptor = createInterceptor();
+        if (interceptor != null) {
+            builderClass.getMethod("a", Class.forName("L7.E")).invoke(builder, interceptor);
+        }
+        java.lang.reflect.Constructor<?> ctor = clientClass.getConstructor(builderClass);
+        return ctor.newInstance(builder);
+    }
+
+    private static Object createInterceptor() {
+        try {
+            final Class<?> interceptorClass = Class.forName("L7.E");
+            return Proxy.newProxyInstance(interceptorClass.getClassLoader(),
+                    new Class<?>[]{interceptorClass},
+                    new InvocationHandler() {
+                        @Override
+                        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+                            if (args != null && args.length == 1 && "intercept".equals(method.getName())) {
+                                return interceptChain(args[0]);
+                            }
+                            return null;
+                        }
+                    });
+        } catch (Throwable error) {
+            android.util.Log.e("MkoolNative", "createInterceptor failed", error);
+            return null;
+        }
+    }
+
+    public static JSONObject fetchTimetableData() {
+        return TimetableNative.fetchData(timetableUrl, TIMETABLE_CLASS);
+    }
+
+    private static Object interceptChain(Object chain) throws Throwable {
+        Class<?> requestClass = Class.forName("L7.O");
+        Object request = getField(chain, "e");
+        if (request == null) {
+            return call(chain, "b", new Class<?>[]{requestClass}, request);
+        }
+        URL url = null;
+        String method = "";
+        String auth = "";
+        try {
+            Object httpUrl = getField(request, "a");
+            url = (URL) call(httpUrl, "k", new Class<?>[0]);
+            method = String.valueOf(getField(request, "b"));
+            Object headers = getField(request, "c");
+            auth = header(headers, "Authorization");
+            if (auth == null || auth.length() == 0) {
+                auth = header(headers, "authorization");
+            }
+        } catch (Throwable ignored) {
+        }
+        String host = url == null ? "" : url.getHost();
+        String path = url == null ? "" : url.getPath();
+        if ("api-v2.ekool.eu".equals(host) && auth != null && auth.length() > 0) {
+            authHeader = auth;
+        }
+        if ("api-v2.ekool.eu".equals(host)) {
+            android.util.Log.e("MkoolNative", "api " + method + " " + path);
+        }
+        Object response = call(chain, "b", new Class<?>[]{requestClass}, request);
+        if (!"api-v2.ekool.eu".equals(host) || !"POST".equals(method)) {
+            return response;
+        }
+        String useAuth = auth != null && auth.length() > 0 ? auth : authHeader;
+        try {
+            if ("/legacy/person".equals(path)) {
+                String body = readBody(response);
+                JSONObject payload = new JSONObject(body);
+                int changed = patchPerson(payload);
+                android.util.Log.e("MkoolNative", "person patched changed=" + changed);
+                if (changed > 0) {
+                    return buildResponse(response, payload.toString(), 200, "OK",
+                            "application/json; charset=utf-8");
+                }
+                return buildResponse(response, body, getIntField(response, "d"),
+                        String.valueOf(getField(response, "c")), "application/json; charset=utf-8");
+            }
+            Matcher subjects = Pattern.compile("^/legacy/gradesheet/(\\d+)$").matcher(path);
+            if (subjects.matches()) {
+                String role = subjects.group(1);
+                JSONArray grades = enrichGrades(role, useAuth);
+                JSONArray subjectsList = buildSubjects(grades);
+                JSONObject out = new JSONObject();
+                out.put("subjectsList", subjectsList);
+                return buildResponse(response, out.toString(), 200, "OK",
+                        "application/json; charset=utf-8");
+            }
+            Matcher consolidated = Pattern.compile("^/legacy/gradesheet/(\\d+)/consolidated/([^/]+)$").matcher(path);
+            if (consolidated.matches()) {
+                String role = consolidated.group(1);
+                String journalId = consolidated.group(2);
+                JSONArray grades = enrichGrades(role, useAuth);
+                JSONArray selected = new JSONArray();
+                for (int i = 0; i < grades.length(); i++) {
+                    JSONObject grade = grades.optJSONObject(i);
+                    if (grade == null) {
+                        continue;
+                    }
+                    if (journalId.equals(grade.optString("subjectId", ""))
+                            || journalId.equals(grade.optString("journalId", ""))) {
+                        selected.put(grade);
+                    }
+                }
+                return buildResponse(response, selected.toString(), 200, "OK",
+                        "application/json; charset=utf-8");
+            }
+            Matcher gradePath = Pattern.compile("^/legacy/grades/(\\d+)/(\\d+)$").matcher(path);
+            if (gradePath.matches()) {
+                String role = gradePath.group(1);
+                String gradeId = gradePath.group(2);
+                JSONObject payload = buildGradeDetails(role, gradeId, useAuth);
+                return buildResponse(response, payload.toString(), 200, "OK",
+                        "application/json; charset=utf-8");
+            }
+            Matcher absences = Pattern.compile("^/legacy/absences90Days/(\\d+)$").matcher(path);
+            if (absences.matches()) {
+                JSONArray entries = buildAbsenceEntries(absences.group(1), useAuth);
+                return buildResponse(response, entries.toString(), 200, "OK",
+                        "application/json; charset=utf-8");
+            }
+            Matcher absenceDetails = Pattern.compile("^/legacy/lessonEventByAbsence/(\\d+)/([^/]+)$").matcher(path);
+            if (absenceDetails.matches()) {
+                JSONObject payload = buildAbsenceDetails(absenceDetails.group(1), absenceDetails.group(2), useAuth);
+                return buildResponse(response, payload.toString(), 200, "OK",
+                        "application/json; charset=utf-8");
+            }
+            Matcher timetable = Pattern.compile("^/legacy/timetable/(\\d+)/(\\d{2}\\.\\d{2}\\.\\d{4})/(\\d{2}\\.\\d{2}\\.\\d{4})$").matcher(path);
+            if (timetable.matches()) {
+                JSONObject payload = buildTimetable(timetable.group(2), timetable.group(3));
+                if (payload != null) {
+                    return buildResponse(response, payload.toString(), 200, "OK",
+                            "application/json; charset=utf-8");
+                }
+            }
+        } catch (Throwable error) {
+            android.util.Log.e("MkoolNative", "intercept failed " + path, error);
+        }
+        return response;
+    }
+
+    private static String header(Object headers, String name) {
+        try {
+            Object value = call(headers, "b", new Class<?>[]{String.class}, name);
+            return value instanceof String ? (String) value : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static String readBody(Object response) throws Exception {
+        Object body = getField(response, "g");
+        if (body == null) {
+            return "";
+        }
+        return String.valueOf(call(body, "string", new Class<?>[0]));
+    }
+
+    private static Object buildResponse(Object original, String body, int code, String message,
+                                        String contentType) throws Exception {
+        Object builder = call(original, "v", new Class<?>[0]);
+        Object headersBuilder = getField(builder, "f");
+        call(headersBuilder, "g", new Class<?>[]{String.class}, "Content-Length");
+        call(headersBuilder, "h", new Class<?>[]{String.class, String.class}, "Content-Type", contentType);
+        setIntField(builder, "c", code);
+        setField(builder, "d", message);
+        Class<?> mediaTypeClass = Class.forName("L7.G");
+        Object mediaType = callStatic(Class.forName("L7.F"), "a",
+                new Class<?>[]{String.class}, contentType);
+        Object responseBody = callStatic(Class.forName("L7.Z"), "create",
+                new Class<?>[]{String.class, mediaTypeClass}, body, mediaType);
+        setField(builder, "g", responseBody);
+        return call(builder, "a", new Class<?>[0]);
+    }
+
+    private static Object getField(Object target, String name) throws Exception {
+        Field field = target.getClass().getField(name);
+        return field.get(target);
+    }
+
+    private static void setField(Object target, String name, Object value) throws Exception {
+        Field field = target.getClass().getField(name);
+        field.set(target, value);
+    }
+
+    private static int getIntField(Object target, String name) throws Exception {
+        Field field = target.getClass().getField(name);
+        return field.getInt(target);
+    }
+
+    private static void setIntField(Object target, String name, int value) throws Exception {
+        Field field = target.getClass().getField(name);
+        field.setInt(target, value);
+    }
+
+    private static Object call(Object target, String name, Class<?>[] types, Object... args) throws Exception {
+        Method method = target.getClass().getMethod(name, types);
+        return method.invoke(target, args);
+    }
+
+    private static Object callStatic(Class<?> cls, String name, Class<?>[] types, Object... args) throws Exception {
+        Method method = cls.getMethod(name, types);
+        return method.invoke(null, args);
+    }
+
+    private static int patchPerson(JSONObject payload) {
+        int[] changed = {0};
+        patchPersonNode(payload, changed);
+        return changed[0];
+    }
+
+    private static void patchPersonNode(Object node, int[] changed) {
+        if (node instanceof JSONObject) {
+            JSONObject obj = (JSONObject) node;
+            Object rolesObj = obj.opt("roles");
+            if (rolesObj instanceof JSONArray) {
+                JSONArray roles = (JSONArray) rolesObj;
+                for (int i = 0; i < roles.length(); i++) {
+                    JSONObject role = roles.optJSONObject(i);
+                    if (role == null) {
+                        continue;
+                    }
+                    if (!role.optBoolean("mKoolActivated", false)) {
+                        try {
+                            role.put("mKoolActivated", true);
+                            changed[0]++;
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    String url = role.optString("timetableUrl", "");
+                    if (url.length() > 0 && !url.startsWith("http://127.0.0.1")) {
+                        timetableUrl = url;
+                    }
+                }
+            }
+            if (obj.has("premium") && !obj.optBoolean("premium", true)) {
+                try {
+                    obj.put("premium", true);
+                    changed[0]++;
+                } catch (Throwable ignored) {
+                }
+            }
+            Object adData = obj.opt("adData");
+            if (adData instanceof JSONObject) {
+                JSONObject ad = (JSONObject) adData;
+                Object hasPremium = ad.opt("hasPremium");
+                if (hasPremium instanceof JSONArray) {
+                    try {
+                        JSONArray arr = new JSONArray();
+                        arr.put("true");
+                        ad.put("hasPremium", arr);
+                        changed[0]++;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            java.util.Iterator<String> keys = obj.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                Object value = obj.opt(key);
+                if (value instanceof JSONObject || value instanceof JSONArray) {
+                    patchPersonNode(value, changed);
+                }
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray arr = (JSONArray) node;
+            for (int i = 0; i < arr.length(); i++) {
+                Object value = arr.opt(i);
+                if (value instanceof JSONObject || value instanceof JSONArray) {
+                    patchPersonNode(value, changed);
+                }
+            }
+        }
+    }
+
+    private static Object upstreamJson(String url, String method, String auth, JSONObject payload) {
+        HttpURLConnection conn = null;
+        BufferedReader reader = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection(java.net.Proxy.NO_PROXY);
+            conn.setConnectTimeout(25000);
+            conn.setReadTimeout(25000);
+            conn.setRequestMethod(method);
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", "okhttp/4.12.1");
+            if (auth != null && auth.length() > 0) {
+                conn.setRequestProperty("Authorization", auth);
+            }
+            if (payload != null) {
+                byte[] data = payload.toString().getBytes("UTF-8");
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setFixedLengthStreamingMode(data.length);
+                OutputStream out = conn.getOutputStream();
+                out.write(data);
+                out.close();
+            }
+            int code = conn.getResponseCode();
+            InputStream stream = code >= 200 && code < 400
+                    ? conn.getInputStream() : conn.getErrorStream();
+            if (stream == null) {
+                return null;
+            }
+            reader = new BufferedReader(new InputStreamReader(stream, "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                sb.append(line);
+            }
+            String text = sb.toString().trim();
+            if (text.startsWith("[")) {
+                return new JSONArray(text);
+            }
+            return new JSONObject(text);
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            try {
+                if (reader != null) {
+                    reader.close();
+                }
+            } catch (Throwable ignored) {
+            }
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    private static JSONArray fetchFeedItems(String roleId, String auth) {
+        long now = System.currentTimeMillis();
+        if (roleId != null && roleId.equals(feedRole) && feedItems != null && now - feedAt < FEED_CACHE_MS) {
+            return feedItems;
+        }
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("version", APP_VERSION);
+            Object result = upstreamJson(API_BASE + "/legacy/feed/" + roleId, "POST", auth, payload);
+            JSONArray items = result instanceof JSONArray ? (JSONArray) result : new JSONArray();
+            feedRole = roleId;
+            feedAt = now;
+            feedItems = items;
+            return items;
+        } catch (Throwable ignored) {
+            return new JSONArray();
+        }
+    }
+
+    private static void loadSemesters(String roleId, String auth) {
+        long now = System.currentTimeMillis();
+        if (roleId != null && roleId.equals(semesterRole) && now - semesterAt < FEED_CACHE_MS) {
+            return;
+        }
+        semesterMap.clear();
+        try {
+            Object result = upstreamJson(API_BASE + "/students/" + roleId + "/semesters", "GET", auth, null);
+            if (result instanceof JSONObject) {
+                JSONArray data = ((JSONObject) result).optJSONArray("data");
+                if (data != null) {
+                    for (int i = 0; i < data.length(); i++) {
+                        JSONObject semester = data.optJSONObject(i);
+                        if (semester == null) {
+                            continue;
+                        }
+                        String name = semester.optString("name", "");
+                        if (name.length() > 0 && semester.has("id") && !semester.isNull("id")) {
+                            semesterMap.put(name, semester.opt("id"));
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        semesterRole = roleId;
+        semesterAt = now;
+    }
+
+    private static JSONArray enrichGrades(String roleId, String auth) {
+        JSONArray rawItems = fetchFeedItems(roleId, auth);
+        loadSemesters(roleId, auth);
+        JSONArray result = new JSONArray();
+        int index = 0;
+        for (int i = 0; i < rawItems.length(); i++) {
+            JSONObject raw = rawItems.optJSONObject(i);
+            if (raw == null || raw.optInt("itemType", -1) != 1) {
+                continue;
+            }
+            try {
+                JSONObject item = new JSONObject(raw.toString());
+                String subjectName = item.optString("subjectName", "");
+                if (subjectName.length() == 0) {
+                    subjectName = "Muu";
+                }
+                item.put("subjectName", subjectName);
+                if (!item.has("subjectId") || item.isNull("subjectId")) {
+                    long subjectId = 900000000L + (Math.abs(subjectName.hashCode()) % 100000L) + index;
+                    item.put("subjectId", subjectId);
+                }
+                String termName = item.optString("termName", "");
+                if ((!item.has("termId") || item.isNull("termId"))
+                        && termName.length() > 0 && semesterMap.containsKey(termName)) {
+                    item.put("termId", semesterMap.get(termName));
+                }
+                String created = item.optString("createdDate", "");
+                if (created.length() == 0 || "null".equals(created)) {
+                    String fallback = item.optString("lastModified", "");
+                    if (fallback.length() == 0) {
+                        fallback = item.optString("lessonDate", "");
+                    }
+                    if (fallback.length() > 0) {
+                        item.put("createdDate", fallback);
+                    }
+                }
+                String createdDt = item.optString("createdDateTime", "");
+                if (createdDt.length() == 0 || "null".equals(createdDt)) {
+                    String fallback = item.optString("lastModified", "");
+                    if (fallback.length() == 0) {
+                        fallback = item.optString("lessonDate", "");
+                    }
+                    if (fallback.length() > 0) {
+                        item.put("createdDateTime", fallback);
+                    }
+                }
+                result.put(item);
+                index++;
+            } catch (Throwable ignored) {
+            }
+        }
+        return result;
+    }
+
+    private static JSONArray buildSubjects(JSONArray grades) {
+        Map<String, JSONObject> subjects = new LinkedHashMap<String, JSONObject>();
+        for (int i = 0; i < grades.length(); i++) {
+            JSONObject grade = grades.optJSONObject(i);
+            if (grade == null) {
+                continue;
+            }
+            String subjectId = grade.optString("subjectId", "");
+            String subjectName = grade.optString("subjectName", "Muu");
+            String key = subjectId + "|" + subjectName;
+            if (!subjects.containsKey(key)) {
+                try {
+                    JSONObject subject = new JSONObject();
+                    subject.put("subjectId", grade.opt("subjectId"));
+                    subject.put("subjectName", subjectName);
+                    JSONArray courses = new JSONArray();
+                    JSONObject course = new JSONObject();
+                    course.put("journalId", grade.opt("subjectId"));
+                    course.put("id", grade.opt("subjectId"));
+                    course.put("name", subjectName);
+                    course.put("courseName", subjectName);
+                    courses.put(course);
+                    subject.put("courses", courses);
+                    subjects.put(key, subject);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        JSONArray result = new JSONArray();
+        for (JSONObject subject : subjects.values()) {
+            result.put(subject);
+        }
+        return result;
+    }
+
+    private static JSONObject buildGradeDetails(String roleId, String gradeId, String auth) {
+        JSONArray grades = enrichGrades(roleId, auth);
+        JSONObject found = null;
+        for (int i = 0; i < grades.length(); i++) {
+            JSONObject grade = grades.optJSONObject(i);
+            if (grade != null && gradeId.equals(grade.optString("id", ""))) {
+                found = grade;
+                break;
+            }
+        }
+        JSONObject payload;
+        try {
+            payload = found != null ? new JSONObject(found.toString()) : new JSONObject();
+            if (found == null) {
+                payload.put("id", gradeId);
+                payload.put("subjectName", "Muu");
+            }
+        } catch (Throwable ignored) {
+            payload = new JSONObject();
+        }
+        try {
+            JSONObject req = new JSONObject();
+            req.put("version", APP_VERSION);
+            req.put("itemType", 1);
+            Object details = upstreamJson(API_BASE + "/legacy/feeditem/" + roleId + "/" + gradeId,
+                    "POST", auth, req);
+            if (details instanceof JSONObject) {
+                JSONObject detailsObj = (JSONObject) details;
+                JSONObject dbGrade = detailsObj.optJSONObject("dbGrade");
+                if (dbGrade != null) {
+                    java.util.Iterator<String> keys = dbGrade.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        Object value = dbGrade.opt(key);
+                        if (value != null && value != JSONObject.NULL) {
+                            payload.put(key, value);
+                        }
+                    }
+                    if (found != null && found.optString("lastModified", "").length() > 0) {
+                        payload.put("lastModified", found.optString("lastModified"));
+                    }
+                }
+                payload.put("previousEvents", detailsObj.opt("previousEvents") != null
+                        ? detailsObj.opt("previousEvents") : new JSONArray());
+                payload.put("statistics", detailsObj.has("statistics")
+                        ? detailsObj.opt("statistics") : JSONObject.NULL);
+            }
+        } catch (Throwable ignored) {
+        }
+        return payload;
+    }
+
+    private static String parseShortDate(String value) {
+        if (value == null) {
+            return "";
+        }
+        Matcher matcher = Pattern.compile("^(\\d{2})\\.(\\d{2})\\.(\\d{4})").matcher(value);
+        if (!matcher.find()) {
+            return "";
+        }
+        return matcher.group(1) + "." + matcher.group(2) + "." + matcher.group(3);
+    }
+
+    private static long parseShortDateUtc(String value) {
+        if (value == null) {
+            return 0L;
+        }
+        Matcher matcher = Pattern.compile("^(\\d{2})\\.(\\d{2})\\.(\\d{4})").matcher(value);
+        if (!matcher.find()) {
+            return 0L;
+        }
+        try {
+            Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+            cal.set(Integer.parseInt(matcher.group(3)),
+                    Integer.parseInt(matcher.group(2)) - 1,
+                    Integer.parseInt(matcher.group(1)), 12, 0, 0);
+            cal.set(Calendar.MILLISECOND, 0);
+            return cal.getTimeInMillis();
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    private static final class AbsenceEntry {
+        JSONObject json;
+        double orderSeq;
+    }
+
+    private static List<AbsenceEntry> collectAbsences(String roleId, String auth) {
+        JSONArray feed = fetchFeedItems(roleId, auth);
+        Map<String, AbsenceEntry> notes = new LinkedHashMap<String, AbsenceEntry>();
+        for (int i = 0; i < feed.length(); i++) {
+            JSONObject item = feed.optJSONObject(i);
+            if (item == null || item.optInt("itemType", -1) != 6) {
+                continue;
+            }
+            String noteId = item.optString("id", "");
+            if (noteId.length() == 0) {
+                continue;
+            }
+            double seq = 0.0;
+            if (item.has("orderSeq") && !item.isNull("orderSeq")) {
+                seq = item.optDouble("orderSeq", 0.0);
+            }
+            AbsenceEntry existing = notes.get(noteId);
+            if (existing != null && existing.orderSeq > seq) {
+                continue;
+            }
+            try {
+                AbsenceEntry entry = new AbsenceEntry();
+                entry.json = new JSONObject(item.toString());
+                entry.orderSeq = seq;
+                notes.put(noteId, entry);
+            } catch (Throwable ignored) {
+            }
+        }
+        List<AbsenceEntry> entries = new ArrayList<AbsenceEntry>();
+        for (Map.Entry<String, AbsenceEntry> mapEntry : notes.entrySet()) {
+            String noteId = mapEntry.getKey();
+            JSONObject note = mapEntry.getValue().json;
+            try {
+                String reason = note.optString("textContent", "").trim();
+                if (reason.length() == 0) {
+                    reason = "Отсутствие";
+                }
+                String author = note.optString("authorName", "");
+                String startText = note.optString("startDate", "");
+                if (startText.length() == 0) {
+                    startText = note.optString("lastModified", "");
+                }
+                String endText = note.optString("endDate", "");
+                if (endText.length() == 0) {
+                    endText = startText;
+                }
+                String startDate = parseShortDate(startText);
+                String endDate = parseShortDate(endText);
+                double orderSeq = mapEntry.getValue().orderSeq;
+                if (orderSeq <= 0.0) {
+                    long anchor = parseShortDateUtc(startText);
+                    if (anchor == 0L) {
+                        anchor = System.currentTimeMillis();
+                    }
+                    orderSeq = anchor;
+                }
+                long numericId;
+                try {
+                    numericId = Long.parseLong(noteId);
+                } catch (Throwable ignored) {
+                    numericId = Math.abs((long) noteId.hashCode()) % 1000000000L;
+                }
+                JSONObject entry = new JSONObject();
+                entry.put("id", numericId);
+                entry.put("orderSeq", orderSeq);
+                entry.put("createdTimestamp", JSONObject.NULL);
+                entry.put("subjectName", reason);
+                entry.put("reason", reason);
+                entry.put("teacherName", author);
+                entry.put("authorName", author);
+                JSONObject details = new JSONObject();
+                details.put("teacherName", author);
+                details.put("reason", reason);
+                entry.put("details", details);
+                entry.put("status", note.has("status") ? note.opt("status") : 1);
+                entry.put("startDate", startDate.length() > 0 ? startDate : startText);
+                entry.put("endDate", endDate.length() > 0 ? endDate : endText);
+                entry.put("textContent", reason);
+                AbsenceEntry result = new AbsenceEntry();
+                result.json = entry;
+                result.orderSeq = orderSeq;
+                entries.add(result);
+            } catch (Throwable ignored) {
+            }
+        }
+        Collections.sort(entries, new Comparator<AbsenceEntry>() {
+            @Override
+            public int compare(AbsenceEntry a, AbsenceEntry b) {
+                return Double.compare(b.orderSeq, a.orderSeq);
+            }
+        });
+        return entries;
+    }
+
+    private static JSONArray buildAbsenceEntries(String roleId, String auth) {
+        JSONArray out = new JSONArray();
+        for (AbsenceEntry entry : collectAbsences(roleId, auth)) {
+            out.put(entry.json);
+        }
+        return out;
+    }
+
+    private static JSONObject buildAbsenceDetails(String roleId, String absenceId, String auth) {
+        try {
+            for (AbsenceEntry entry : collectAbsences(roleId, auth)) {
+                if (absenceId.equals(entry.json.optString("id", ""))) {
+                    JSONObject payload = new JSONObject(entry.json.toString());
+                    if (payload.optString("subjectName", "").length() == 0) {
+                        payload.put("subjectName", "Отсутствие");
+                    }
+                    if (payload.optString("authorName", "").length() == 0) {
+                        payload.put("authorName", payload.optString("teacherName", ""));
+                    }
+                    if (payload.optString("textContent", "").length() == 0) {
+                        payload.put("textContent", payload.optString("reason", ""));
+                    }
+                    return payload;
+                }
+            }
+            JSONObject payload = new JSONObject();
+            payload.put("id", absenceId);
+            payload.put("subjectName", "Отсутствие");
+            payload.put("reason", "");
+            payload.put("teacherName", "");
+            payload.put("authorName", "");
+            payload.put("status", 1);
+            payload.put("textContent", "");
+            return payload;
+        } catch (Throwable ignored) {
+            return new JSONObject();
+        }
+    }
+
+    private static JSONObject buildTimetable(String startText, String endText) {
+        try {
+            JSONObject data = TimetableNative.fetchData(timetableUrl, TIMETABLE_CLASS);
+            if (!data.optBoolean("ok", false)) {
+                return null;
+            }
+            JSONArray events = buildScheduleEvents(data, startText, endText);
+            if (events == null) {
+                return null;
+            }
+            JSONObject out = new JSONObject();
+            out.put("eventList", events);
+            out.put("weekNo", isoWeek(startText));
+            return out;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static int isoWeek(String startText) {
+        Matcher matcher = Pattern.compile("^(\\d{2})\\.(\\d{2})\\.(\\d{4})$").matcher(startText);
+        if (!matcher.matches()) {
+            return 1;
+        }
+        try {
+            Calendar cal = Calendar.getInstance(Locale.US);
+            cal.setFirstDayOfWeek(Calendar.MONDAY);
+            cal.setMinimalDaysInFirstWeek(4);
+            cal.set(Integer.parseInt(matcher.group(3)),
+                    Integer.parseInt(matcher.group(2)) - 1,
+                    Integer.parseInt(matcher.group(1)));
+            return cal.get(Calendar.WEEK_OF_YEAR);
+        } catch (Throwable ignored) {
+            return 1;
+        }
+    }
+
+    private static JSONArray buildScheduleEvents(JSONObject data, String startText, String endText) {
+        Matcher startMatcher = Pattern.compile("^(\\d{2})\\.(\\d{2})\\.(\\d{4})$").matcher(startText);
+        Matcher endMatcher = Pattern.compile("^(\\d{2})\\.(\\d{2})\\.(\\d{4})$").matcher(endText);
+        if (!startMatcher.matches() || !endMatcher.matches()) {
+            return null;
+        }
+        int sy = Integer.parseInt(startMatcher.group(3));
+        int sm = Integer.parseInt(startMatcher.group(2)) - 1;
+        int sd = Integer.parseInt(startMatcher.group(1));
+        int ey = Integer.parseInt(endMatcher.group(3));
+        int em = Integer.parseInt(endMatcher.group(2)) - 1;
+        int ed = Integer.parseInt(endMatcher.group(1));
+        JSONArray days = data.optJSONArray("days");
+        JSONArray lessons = data.optJSONArray("lessons");
+        JSONArray cells = data.optJSONArray("cells");
+        if (lessons == null) {
+            lessons = new JSONArray();
+        }
+        if (cells == null) {
+            cells = new JSONArray();
+        }
+        Integer classLevel = null;
+        Matcher classMatcher = Pattern.compile("\\d+").matcher(data.optString("className", ""));
+        if (classMatcher.find()) {
+            try {
+                classLevel = Integer.parseInt(classMatcher.group(0));
+            } catch (Throwable ignored) {
+                classLevel = null;
+            }
+        }
+        JSONArray events = new JSONArray();
+        Calendar current = Calendar.getInstance();
+        current.set(sy, sm, sd, 0, 0, 0);
+        current.set(Calendar.MILLISECOND, 0);
+        Calendar end = Calendar.getInstance();
+        end.set(ey, em, ed, 0, 0, 0);
+        end.set(Calendar.MILLISECOND, 0);
+        Pattern timePattern = Pattern.compile("^\\s*(\\d{1,2}):(\\d{2})\\s*-\\s*(\\d{1,2}):(\\d{2})\\s*$");
+        while (!current.after(end)) {
+            int weekday = (current.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+            if (days == null || weekday >= days.length()) {
+                current.add(Calendar.DAY_OF_MONTH, 1);
+                continue;
+            }
+            Calendar utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+            utc.set(current.get(Calendar.YEAR), current.get(Calendar.MONTH), current.get(Calendar.DAY_OF_MONTH), 0, 0, 0);
+            utc.set(Calendar.MILLISECOND, 0);
+            long timestamp = utc.getTimeInMillis();
+            String dateKey = String.format(Locale.US, "%04d%02d%02d",
+                    current.get(Calendar.YEAR), current.get(Calendar.MONTH) + 1, current.get(Calendar.DAY_OF_MONTH));
+            for (int ci = 0; ci < cells.length(); ci++) {
+                JSONObject cell = cells.optJSONObject(ci);
+                if (cell == null || cell.optInt("day", -1) != weekday) {
+                    continue;
+                }
+                JSONArray entries = cell.optJSONArray("entries");
+                if (entries == null || entries.length() == 0) {
+                    continue;
+                }
+                int span = Math.max(1, cell.optInt("span", 1));
+                int startLesson = cell.optInt("lesson", 0);
+                for (int offset = 0; offset < span; offset++) {
+                    int lessonIndex = startLesson + offset;
+                    if (lessonIndex < 0 || lessonIndex >= lessons.length()) {
+                        continue;
+                    }
+                    JSONObject lesson = lessons.optJSONObject(lessonIndex);
+                    String time = lesson == null ? "" : lesson.optString("time", "");
+                    Matcher timeMatcher = timePattern.matcher(time);
+                    if (!timeMatcher.matches()) {
+                        continue;
+                    }
+                    int lessonNumber = lessonIndex + 1;
+                    for (int ei = 0; ei < entries.length(); ei++) {
+                        JSONObject entry = entries.optJSONObject(ei);
+                        if (entry == null) {
+                            continue;
+                        }
+                        try {
+                            long eventId = Long.parseLong("88" + dateKey
+                                    + String.format(Locale.US, "%02d", lessonNumber) + ei);
+                            JSONObject event = new JSONObject();
+                            event.put("id", eventId);
+                            event.put("name", entry.optString("subject", ""));
+                            event.put("teacher", entry.optString("teacher", ""));
+                            event.put("room", entry.optString("room", ""));
+                            event.put("beginHour", timeMatcher.group(1));
+                            event.put("beginHourMinutes", timeMatcher.group(2));
+                            event.put("endHour", timeMatcher.group(3));
+                            event.put("endHourMinutes", timeMatcher.group(4));
+                            event.put("date", weekday + 1);
+                            event.put("lessonNumber", lessonNumber);
+                            event.put("parallelName", JSONObject.NULL);
+                            event.put("classLevel", classLevel != null ? classLevel : JSONObject.NULL);
+                            event.put("timestamp", timestamp);
+                            events.put(event);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            }
+            current.add(Calendar.DAY_OF_MONTH, 1);
+        }
+        return events;
+    }
+}

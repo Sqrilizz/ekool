@@ -121,6 +121,10 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             return;
         }
         try {
+            NativePatch.install();
+        } catch (Throwable ignored) {
+        }
+        try {
             instance = new PatchOverlay();
             app.registerActivityLifecycleCallbacks(instance);
         } catch (Throwable ignored) {
@@ -914,48 +918,16 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             public void run() {
                 JSONObject parsed = null;
                 String error = "";
-                HttpURLConnection conn = null;
-                BufferedReader reader = null;
                 try {
-                    String endpoint = TIMETABLE_ENDPOINT
-                            + "?url=" + URLEncoder.encode(TIMETABLE_URL, "UTF-8")
-                            + "&klass=" + URLEncoder.encode(TIMETABLE_CLASS, "UTF-8");
-                    conn = (HttpURLConnection) new URL(endpoint).openConnection(Proxy.NO_PROXY);
-                    conn.setConnectTimeout(4000);
-                    conn.setReadTimeout(40000);
-                    conn.setRequestProperty("Accept", "application/json");
-                    int code = conn.getResponseCode();
-                    java.io.InputStream stream = code >= 200 && code < 400
-                            ? conn.getInputStream() : conn.getErrorStream();
-                    if (stream == null) {
-                        throw new java.io.IOException("HTTP " + code);
-                    }
-                    reader = new BufferedReader(new InputStreamReader(stream, "UTF-8"));
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        sb.append(line);
-                    }
-                    String raw = sb.toString();
-                    JSONObject obj = new JSONObject(raw);
+                    JSONObject obj = NativePatch.fetchTimetableData();
                     if (obj.optBoolean("ok", false)) {
                         parsed = obj;
-                        writeTimetableCache(activity, raw);
+                        writeTimetableCache(activity, obj.toString());
                     } else {
                         error = obj.optString("error", "Ошибка расписания");
                     }
                 } catch (Throwable t) {
                     error = t.getMessage() == null ? t.toString() : t.getMessage();
-                } finally {
-                    try {
-                        if (reader != null) {
-                            reader.close();
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                    if (conn != null) {
-                        conn.disconnect();
-                    }
                 }
                 if (parsed == null) {
                     try {
@@ -982,7 +954,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                             timetableError = "";
                         } else if (timetableData == null) {
                             timetableError = failure == null || failure.length() == 0
-                                    ? "Проверь, что запущен patchctl / локальный сервер 127.0.0.1:8787"
+                                    ? "Не удалось получить расписание школы"
                                     : failure;
                         }
                         if (activity == currentActivity && timetableOverlay != null
@@ -1325,7 +1297,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 errorCard.setBackground(rounded(Color.parseColor("#0C0C0C"), Color.parseColor("#1A1A1A"), 14));
                 errorCard.addView(label(activity, "Не удалось загрузить расписание", 15f,
                         Color.parseColor("#F3F4F6"), true));
-                TextView detail = label(activity, timetableError + "\nПроверь, что запущен patchctl и локальный сервер 127.0.0.1:8787.", 12f,
+                TextView detail = label(activity, timetableError + "\nПроверь подключение к интернету и попробуй ещё раз.", 12f,
                         Color.parseColor("#9CA3AF"), false);
                 detail.setPadding(0, dp(6), 0, dp(10));
                 errorCard.addView(detail);

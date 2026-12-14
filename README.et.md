@@ -44,9 +44,14 @@ vastustest, mille rakendus saab seaduslikult kätte.
 - **120 Hz**: rakenduse aken küsib ekraani suurimat toetatud
   värskendussagedust (`preferredRefreshRate`, `preferredDisplayModeId`,
   `View.setRequestedFrameRate`, `Window.setFrameRate`).
+- **Sisseehitatud natiivsed API-paigad (ilma puhverserverita)**: APK-sisene
+  OkHttp-vahelüli muudab `/legacy/person` (premium/rollilipud), sünteesib
+  `gradesheet`/`grades` päris lindist, `absences90Days`/puudumiste detailid
+  lindi märgetest ja `timetable` otse kooli Untise lehelt. Päevik,
+  Puudumised ja Tunniplaan töötavad igas võrgus ilma MITM-i, USB ja arvutita.
 - **Premium-lipud ja reklaamide blokeerimine** kohaliku MITM-puhverserveri
-  kaudu (`patches/addon.py`): muudab `mKoolActivated`/`premium` ja
-  tagastab reklaami-/mediatsioonihostidele `204`.
+  kaudu (`patches/addon.py`) kui allesjäänud valikuline kiht
+  (nädalaraporti analoog ja reklaamihostide blokeerimine).
 - **mKool Lite** (`client/`): sõltuvusteta kohalik veebiklient OAuth PKCE,
   lindipõhise päeviku ja arhiiviga, kalkulaator, Untise tunniplaan ja
   API-konsool.

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-JAVA_SRC="$ROOT/patches/android/PatchOverlay.java"
+JAVA_DIR="$ROOT/patches/android"
 OUT_DIR="${OVERLAY_OUT:-/tmp/opencode/overlay_build}"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 ANDROID_JAR="${ANDROID_JAR:-$SDK/platforms/android-35/android.jar}"
@@ -13,7 +13,8 @@ DECODED="${DECODED:-$ROOT/work/decoded}"
 
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR/classes" "$OUT_DIR/dex" "$OUT_DIR/smali"
-javac -source 8 -target 8 -Xlint:-options -cp "$ANDROID_JAR" -d "$OUT_DIR/classes" "$JAVA_SRC"
+mapfile -t JAVA_SRCS < <(find "$JAVA_DIR" -maxdepth 1 -name '*.java' | sort)
+javac -source 8 -target 8 -Xlint:-options -cp "$ANDROID_JAR" -d "$OUT_DIR/classes" "${JAVA_SRCS[@]}"
 mapfile -t CLASSES < <(find "$OUT_DIR/classes" -name '*.class')
 "$D8" --min-api 24 --lib "$ANDROID_JAR" --output "$OUT_DIR/dex" "${CLASSES[@]}"
 CP="$(find "$CMDLINE_LIB" -name '*.jar' | tr '\n' ':')"
@@ -21,8 +22,10 @@ java -cp "$CP" com.android.tools.smali.baksmali.Main d -o "$OUT_DIR/smali" "$OUT
 
 TARGET_DIR="$DECODED/smali_classes3/eu/ekool/app"
 mkdir -p "$TARGET_DIR"
-rm -f "$TARGET_DIR"/PatchOverlay*.smali
+rm -f "$TARGET_DIR"/PatchOverlay*.smali "$TARGET_DIR"/NativePatch*.smali "$TARGET_DIR"/TimetableNative*.smali
 cp "$OUT_DIR"/smali/eu/ekool/app/PatchOverlay*.smali "$TARGET_DIR/"
+cp "$OUT_DIR"/smali/eu/ekool/app/NativePatch*.smali "$TARGET_DIR/"
+cp "$OUT_DIR"/smali/eu/ekool/app/TimetableNative*.smali "$TARGET_DIR/"
 
 python3 - "$DECODED/smali_classes3/eu/ekool/app/MainApplication.smali" <<'PY'
 from pathlib import Path
@@ -41,4 +44,5 @@ if call not in text:
 else:
     print("MainApplication.smali already patched")
 PY
-echo "PatchOverlay smali installed into $TARGET_DIR"
+
+echo "native patch smali installed into $TARGET_DIR"

@@ -45,8 +45,15 @@ mitmdump log: `/tmp/opencode/mkool-patches-mitm.log`.
 
 ## Native layer in the APK
 
-`patches/android/PatchOverlay.java` is compiled to smali by
-`scripts/build_overlay.sh` and injected into `MainApplication.onCreate`.
+`patches/android/PatchOverlay.java`, `NativePatch.java` and
+`TimetableNative.java` are compiled to smali by `scripts/build_overlay.sh`
+and loaded from `MainApplication.onCreate`. `NativePatch` registers an
+OkHttp factory/interceptor via reflection, so premium flags, Päevik grades,
+Puudumised and the Untis timetable work inside the APK without mitmproxy,
+`adb reverse` or the local Node server. The mitmproxy addon remains for the
+weekly-report analogue and ad-host blocking.
+
+`PatchOverlay` itself is injected into `MainApplication.onCreate`.
 It provides:
 
 - header banner on every app screen except the `Konto` tab (68dp compact
