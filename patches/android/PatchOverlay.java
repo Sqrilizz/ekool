@@ -69,6 +69,19 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
     private boolean timetableLoading = false;
     private long timetableLoadedAt = 0L;
     private int timetableDay = -1;
+    private View watchedDecor;
+    private android.view.ViewTreeObserver.OnGlobalLayoutListener layoutListener;
+    private boolean refreshing = false;
+
+    private final Runnable layoutRefresh = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                refresh();
+            } catch (Throwable ignored) {
+            }
+        }
+    };
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -77,7 +90,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 refresh();
             } catch (Throwable ignored) {
             }
-            handler.postDelayed(this, 700L);
+            handler.postDelayed(this, 1200L);
         }
     };
 
@@ -96,8 +109,49 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
     public void onActivityResumed(Activity activity) {
         currentActivity = activity;
         applyHighRefresh(activity);
+        attachLayoutWatcher(activity);
         handler.removeCallbacks(tick);
-        handler.postDelayed(tick, 700L);
+        handler.removeCallbacks(layoutRefresh);
+        handler.postDelayed(tick, 1200L);
+        scheduleLayoutRefresh(250L);
+    }
+
+    private void attachLayoutWatcher(Activity activity) {
+        detachLayoutWatcher();
+        try {
+            View decor = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
+            if (decor == null) {
+                return;
+            }
+            watchedDecor = decor;
+            layoutListener = new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                @Override
+                public void onGlobalLayout() {
+                    scheduleLayoutRefresh(90L);
+                }
+            };
+            decor.getViewTreeObserver().addOnGlobalLayoutListener(layoutListener);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void detachLayoutWatcher() {
+        try {
+            if (watchedDecor != null && layoutListener != null) {
+                android.view.ViewTreeObserver observer = watchedDecor.getViewTreeObserver();
+                if (observer != null && observer.isAlive()) {
+                    observer.removeOnGlobalLayoutListener(layoutListener);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        watchedDecor = null;
+        layoutListener = null;
+    }
+
+    private void scheduleLayoutRefresh(long delayMs) {
+        handler.removeCallbacks(layoutRefresh);
+        handler.postDelayed(layoutRefresh, delayMs);
     }
 
     private void applyHighRefresh(Activity activity) {
@@ -150,6 +204,8 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
     public void onActivityPaused(Activity activity) {
         if (activity == currentActivity) {
             handler.removeCallbacks(tick);
+            handler.removeCallbacks(layoutRefresh);
+            detachLayoutWatcher();
             dismissCalculator();
             removeBanner();
             removeButton();
@@ -220,6 +276,18 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
     }
 
     private void refresh() {
+        if (refreshing) {
+            return;
+        }
+        refreshing = true;
+        try {
+            refreshInternal();
+        } finally {
+            refreshing = false;
+        }
+    }
+
+    private void refreshInternal() {
         Activity activity = currentActivity;
         if (activity == null || activity.isFinishing()) {
             return;
@@ -562,6 +630,37 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             container.addView(back, backParams);
         }
 
+        String lowerTitle = title == null ? "" : title.toLowerCase();
+        if (mode == 2 && (lowerTitle.contains("nädalaraport") || lowerTitle.contains("weekly"))) {
+            TextView reload = new TextView(activity);
+            reload.setText("⟳");
+            reload.setTextColor(Color.parseColor("#E7E9EC"));
+            reload.setTextSize(22f);
+            reload.setTypeface(Typeface.DEFAULT_BOLD);
+            reload.setGravity(Gravity.CENTER);
+            reload.setBackground(rounded(Color.parseColor("#99000000"), 0, 20));
+            reload.setClickable(true);
+            reload.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    try {
+                        View decorView = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
+                        if (decorView instanceof ViewGroup) {
+                            android.webkit.WebView web = findWebView((ViewGroup) decorView);
+                            if (web != null) {
+                                web.reload();
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+            FrameLayout.LayoutParams reloadParams = new FrameLayout.LayoutParams(dp(40), dp(40));
+            reloadParams.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+            reloadParams.rightMargin = dp(10);
+            container.addView(reload, reloadParams);
+        }
+
         final TextView titleView = new TextView(activity);
         String displayTitle = title;
         if (mode == 1 && "Kõik hinded".equals(title)) {
@@ -739,9 +838,11 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                     while ((line = reader.readLine()) != null) {
                         sb.append(line);
                     }
-                    JSONObject obj = new JSONObject(sb.toString());
+                    String raw = sb.toString();
+                    JSONObject obj = new JSONObject(raw);
                     if (obj.optBoolean("ok", false)) {
                         parsed = obj;
+                        writeTimetableCache(activity, raw);
                     } else {
                         error = obj.optString("error", "Ошибка расписания");
                     }
@@ -756,6 +857,19 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                     }
                     if (conn != null) {
                         conn.disconnect();
+                    }
+                }
+                if (parsed == null) {
+                    try {
+                        String cached = readTimetableCache(activity);
+                        if (cached != null && cached.length() > 0) {
+                            JSONObject obj = new JSONObject(cached);
+                            if (obj.optBoolean("ok", false)) {
+                                parsed = obj;
+                                error = "";
+                            }
+                        }
+                    } catch (Throwable ignored) {
                     }
                 }
                 final JSONObject result = parsed;
@@ -781,6 +895,42 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 });
             }
         }).start();
+    }
+
+    private void writeTimetableCache(Activity activity, String raw) {
+        try {
+            java.io.File file = new java.io.File(activity.getFilesDir(), "mkool-timetable.json");
+            java.io.FileOutputStream out = new java.io.FileOutputStream(file);
+            try {
+                out.write(raw.getBytes("UTF-8"));
+            } finally {
+                out.close();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private String readTimetableCache(Activity activity) {
+        try {
+            java.io.File file = new java.io.File(activity.getFilesDir(), "mkool-timetable.json");
+            if (!file.exists()) {
+                return null;
+            }
+            java.io.FileInputStream in = new java.io.FileInputStream(file);
+            BufferedReader reader = new BufferedReader(new InputStreamReader(in, "UTF-8"));
+            try {
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    sb.append(line);
+                }
+                return sb.toString();
+            } finally {
+                reader.close();
+            }
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private String timetableWeekRange(Calendar monday) {

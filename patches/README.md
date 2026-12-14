@@ -56,7 +56,9 @@ It provides:
   subject screen;
 - custom native timetable overlay on `Kalender → Tunniplaan`: week strip,
   day pills, full subject names, merged double lessons, parallel groups,
-  room chips, now/next status and refresh;
+  room chips, now/next status, refresh and on-device JSON cache fallback;
+- layout-change-driven refresh (light 1.2 s fallback poll instead of heavy
+  700 ms polling) and a reload button in the weekly-report banner;
 - max refresh-rate request (120 Hz).
 
 The banner image lives at `work/decoded/assets/banner_test.jpg` and is
