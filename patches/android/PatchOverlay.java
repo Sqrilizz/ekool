@@ -270,8 +270,14 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
     }
 
     private void hideTimetableOverlay() {
-        if (timetableOverlay != null) {
+        if (timetableOverlay != null && timetableOverlay.getVisibility() != View.GONE) {
             timetableOverlay.setVisibility(View.GONE);
+        }
+    }
+
+    private void hideBanner() {
+        if (bannerView != null && bannerView.getVisibility() != View.GONE) {
+            bannerView.setVisibility(View.GONE);
         }
     }
 
@@ -306,9 +312,10 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 button = createButton(activity);
                 decor.addView(button);
             }
-            button.setVisibility(View.VISIBLE);
-            button.bringToFront();
-        } else if (button != null) {
+            if (button.getVisibility() != View.VISIBLE) {
+                button.setVisibility(View.VISIBLE);
+            }
+        } else if (button != null && button.getVisibility() != View.GONE) {
             button.setVisibility(View.GONE);
         }
 
@@ -318,9 +325,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             sawTopTitle = true;
             emptyTitleTicks = 0;
             if ("Konto".equals(topTitle)) {
-                if (bannerView != null) {
-                    bannerView.setVisibility(View.GONE);
-                }
+                hideBanner();
                 hideTimetableOverlay();
                 bannerKey = "";
                 return;
@@ -353,9 +358,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 topTitle = "Vestlused";
                 mode = 2;
             } else {
-                if (bannerView != null) {
-                    bannerView.setVisibility(View.GONE);
-                }
+                hideBanner();
                 hideTimetableOverlay();
                 bannerKey = "";
                 return;
@@ -363,9 +366,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         }
         String title = topTitle;
         if (title.length() == 0) {
-            if (bannerView != null) {
-                bannerView.setVisibility(View.GONE);
-            }
+            hideBanner();
             hideTimetableOverlay();
             bannerKey = "";
             return;
@@ -381,8 +382,9 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             decor.addView(bannerView, bannerParams);
             bannerKey = key;
         }
-        bannerView.setVisibility(View.VISIBLE);
-        bannerView.bringToFront();
+        if (bannerView.getVisibility() != View.VISIBLE) {
+            bannerView.setVisibility(View.VISIBLE);
+        }
         boolean showTimetable = "Kalender".equals(topTitle) && isTimetableTabActive(activity, decor);
         updateTimetableOverlay(activity, decor, showTimetable);
     }
@@ -795,8 +797,9 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             decor.addView(timetableOverlay, lp);
             renderTimetable(activity);
         }
-        timetableOverlay.setVisibility(View.VISIBLE);
-        timetableOverlay.bringToFront();
+        if (timetableOverlay.getVisibility() != View.VISIBLE) {
+            timetableOverlay.setVisibility(View.VISIBLE);
+        }
         long now = System.currentTimeMillis();
         if (!timetableLoading && (timetableData == null || now - timetableLoadedAt > 120000L)) {
             loadTimetable(activity);
