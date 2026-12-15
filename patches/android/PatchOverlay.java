@@ -1019,7 +1019,24 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             timetableOverlay.setClickable(true);
             timetableOverlay.setElevation(dp(5));
             int top = statusBarHeight(activity) + dp(122);
-            int height = activity.getResources().getDisplayMetrics().heightPixels - top - dp(96);
+            android.util.DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+            int decorHeight = decor.getHeight() > 0 ? decor.getHeight() : metrics.heightPixels;
+            int navInset = 0;
+            try {
+                android.view.WindowInsets insets = decor.getRootWindowInsets();
+                if (insets != null) {
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        navInset = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom;
+                    } else {
+                        navInset = insets.getSystemWindowInsetBottom();
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            int navOutsideDecor = Math.max(0, metrics.heightPixels - decorHeight);
+            int effectiveNav = Math.max(0, navInset - navOutsideDecor);
+            int bottom = decorHeight - effectiveNav - dp(60);
+            int height = bottom - top;
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Math.max(dp(200), height));
             lp.gravity = Gravity.TOP;
@@ -1277,14 +1294,36 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         }
     }
 
+    private TextView mediumText(Activity activity, String text, float sp, int color) {
+        TextView view = label(activity, text, sp, color, false);
+        try {
+            view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        } catch (Throwable ignored) {
+        }
+        return view;
+    }
+
+    private void setTabular(TextView view) {
+        try {
+            view.setFontFeatureSettings("tnum");
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void renderTimetable(final Activity activity) {
         if (timetableOverlay == null) {
             return;
         }
         timetableOverlay.removeAllViews();
+        final int textPrimary = Color.parseColor("#F1F4F7");
+        final int textSecondary = Color.parseColor("#A7B0BA");
+        final int textMuted = Color.parseColor("#747E88");
+        final int accent = Color.parseColor("#8FCBFF");
+        final int hairline = Color.parseColor("#171C21");
+
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14), dp(9), dp(14), dp(2));
+        root.setPadding(dp(20), dp(12), dp(20), 0);
         root.setBackgroundColor(Color.parseColor("#000000"));
         timetableOverlay.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1313,13 +1352,11 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         LinearLayout titleLine = new LinearLayout(activity);
         titleLine.setOrientation(LinearLayout.HORIZONTAL);
         titleLine.setGravity(Gravity.BOTTOM);
-        TextView classView = label(activity, className, 23f, Color.parseColor("#F3F6F8"), true);
-        titleLine.addView(classView);
-        TextView weekView = label(activity, timetableWeekRange(monday), 14.5f,
-                Color.parseColor("#A7B2BC"), false);
+        titleLine.addView(mediumText(activity, className, 22f, textPrimary));
+        TextView weekView = label(activity, timetableWeekRange(monday), 14f, textSecondary, false);
         LinearLayout.LayoutParams weekLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        weekLp.leftMargin = dp(9);
+        weekLp.leftMargin = dp(8);
         weekLp.bottomMargin = dp(2);
         titleLine.addView(weekView, weekLp);
         titles.addView(titleLine);
@@ -1335,16 +1372,15 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         } else {
             subtitle = "Расписание школы";
         }
-        TextView subView = label(activity, subtitle, 10.5f, Color.parseColor("#707B85"), false);
+        TextView subView = label(activity, subtitle, 11f, textMuted, false);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        subLp.topMargin = dp(1);
+        subLp.topMargin = dp(2);
         titles.addView(subView, subLp);
         header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView refresh = label(activity, "⟳", 20f, Color.parseColor("#C6CFD8"), true);
-        refresh.setGravity(Gravity.CENTER);
-        refresh.setBackground(rounded(Color.parseColor("#101418"), Color.parseColor("#242B32"), 20));
+        TextView refresh = mediumText(activity, "Обновить", 12f, textSecondary);
+        refresh.setPadding(dp(8), dp(8), 0, dp(8));
         refresh.setClickable(true);
         refresh.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1352,15 +1388,16 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 loadTimetable(activity);
             }
         });
-        header.addView(refresh, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        header.addView(refresh, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         headerLp.bottomMargin = dp(12);
         root.addView(header, headerLp);
 
         final JSONArray cells = timetableData != null ? timetableData.optJSONArray("cells") : null;
-        LinearLayout pills = new LinearLayout(activity);
-        pills.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout daysRow = new LinearLayout(activity);
+        daysRow.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < 7; i++) {
             final int dayIndex = i;
             Calendar day = (Calendar) monday.clone();
@@ -1368,53 +1405,52 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             boolean selected = i == timetableDay;
             boolean isToday = i == todayIndex;
             boolean hasLessons = countTimetableCells(i, cells) > 0;
-            LinearLayout pill = new LinearLayout(activity);
-            pill.setOrientation(LinearLayout.VERTICAL);
-            pill.setGravity(Gravity.CENTER_HORIZONTAL);
-            pill.setPadding(dp(2), dp(6), dp(2), dp(4));
-            if (selected) {
-                pill.setBackground(rounded(Color.parseColor("#F3F6F8"), 0, 13));
-            } else if (isToday) {
-                pill.setBackground(rounded(Color.parseColor("#0D1B26"), Color.parseColor("#265174"), 13));
-            } else {
-                pill.setBackground(rounded(Color.parseColor("#0B0E10"), Color.parseColor("#1B2024"), 13));
-            }
-            pill.setClickable(true);
-            pill.setOnClickListener(new View.OnClickListener() {
+            LinearLayout cell = new LinearLayout(activity);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setClickable(true);
+            cell.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     timetableDay = dayIndex;
                     renderTimetable(activity);
                 }
             });
-            TextView dayLabel = label(activity, TT_DAYS_SHORT[i], 10f,
-                    selected ? Color.parseColor("#5C6670")
-                            : (isToday ? Color.parseColor("#8FCBFF") : Color.parseColor("#87929C")), false);
-            pill.addView(dayLabel);
-            TextView dateLabel = label(activity, String.valueOf(day.get(Calendar.DAY_OF_MONTH)), 16f,
-                    selected ? Color.parseColor("#0B0D10")
-                            : (isToday ? Color.parseColor("#F3F6F8") : Color.parseColor("#E3E8EC")), true);
-            pill.addView(dateLabel);
-            View dot = new View(activity);
-            GradientDrawable dotBg = new GradientDrawable();
-            dotBg.setShape(GradientDrawable.OVAL);
-            int dotColor = Color.TRANSPARENT;
-            if (hasLessons) {
-                dotColor = selected ? Color.parseColor("#1D6FA8")
-                        : (isToday ? Color.parseColor("#4E9FE8") : Color.parseColor("#3F7EAE"));
+            TextView dayLabel = label(activity, TT_DAYS_SHORT[i], 11f,
+                    selected ? textPrimary : (isToday ? textPrimary : textMuted), false);
+            cell.addView(dayLabel);
+            TextView dateLabel = mediumText(activity, String.valueOf(day.get(Calendar.DAY_OF_MONTH)), 16f,
+                    selected ? textPrimary : (isToday ? textPrimary : textSecondary));
+            setTabular(dateLabel);
+            LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dateLp.topMargin = dp(2);
+            cell.addView(dateLabel, dateLp);
+            FrameLayout indicator = new FrameLayout(activity);
+            View mark = new View(activity);
+            GradientDrawable markBg = new GradientDrawable();
+            if (selected) {
+                markBg.setColor(accent);
+                markBg.setCornerRadius(dp(2));
+                FrameLayout.LayoutParams markLp = new FrameLayout.LayoutParams(dp(16), dp(2));
+                markLp.gravity = Gravity.CENTER;
+                indicator.addView(mark, markLp);
+            } else if (hasLessons) {
+                markBg.setShape(GradientDrawable.OVAL);
+                markBg.setColor(Color.parseColor("#46505A"));
+                FrameLayout.LayoutParams markLp = new FrameLayout.LayoutParams(dp(4), dp(4));
+                markLp.gravity = Gravity.CENTER;
+                indicator.addView(mark, markLp);
             }
-            dotBg.setColor(dotColor);
-            dot.setBackground(dotBg);
-            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(4), dp(4));
-            dotLp.topMargin = dp(3);
-            pill.addView(dot, dotLp);
-            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, dp(64), 1f);
-            if (i < 6) {
-                pillLp.rightMargin = dp(4);
-            }
-            pills.addView(pill, pillLp);
+            mark.setBackground(markBg);
+            LinearLayout.LayoutParams indicatorLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(4));
+            indicatorLp.topMargin = dp(6);
+            cell.addView(indicator, indicatorLp);
+            LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(0, dp(60), 1f);
+            daysRow.addView(cell, cellLp);
         }
-        root.addView(pills, new LinearLayout.LayoutParams(
+        root.addView(daysRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout dayHeading = new LinearLayout(activity);
@@ -1422,37 +1458,32 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         dayHeading.setGravity(Gravity.CENTER_VERTICAL);
         String fullDate = TT_DAYS_FULL[timetableDay] + ", " + selectedDate.get(Calendar.DAY_OF_MONTH)
                 + " " + TT_MONTHS[selectedDate.get(Calendar.MONTH)];
-        dayHeading.addView(label(activity, fullDate, 16f, Color.parseColor("#F2F5F7"), true),
+        dayHeading.addView(mediumText(activity, fullDate, 15f, textPrimary),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (timetableDay != todayIndex) {
-            TextView todayBtn = label(activity, "Сегодня", 11f, Color.parseColor("#8FCBFF"), true);
-            todayBtn.setGravity(Gravity.CENTER);
-            todayBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
-            todayBtn.setBackground(rounded(Color.parseColor("#0E2233"), Color.parseColor("#1F425E"), 9));
+            TextView todayBtn = mediumText(activity, "Сегодня", 12f, accent);
+            todayBtn.setPadding(dp(12), dp(8), dp(8), dp(8));
             todayBtn.setClickable(true);
             todayBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    timetableDay = ((Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7);
-                    if (timetableDay > 4) {
-                        timetableDay = 0;
-                    }
+                    int idx = (Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7;
+                    timetableDay = idx > 4 ? 0 : idx;
                     renderTimetable(activity);
                 }
             });
-            LinearLayout.LayoutParams todayLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            todayLp.rightMargin = dp(8);
-            dayHeading.addView(todayBtn, todayLp);
+            dayHeading.addView(todayBtn, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
         int lessonCount = countTimetableCells(timetableDay, cells);
         TextView countLabel = label(activity, lessonCount == 0 ? "нет уроков"
-                : lessonCount + " " + lessonsWord(lessonCount), 11f, Color.parseColor("#7A858F"), false);
+                : lessonCount + " " + lessonsWord(lessonCount), 12f, textMuted, false);
+        setTabular(countLabel);
         dayHeading.addView(countLabel);
         LinearLayout.LayoutParams dayHeadLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dayHeadLp.topMargin = dp(12);
-        dayHeadLp.bottomMargin = dp(9);
+        dayHeadLp.bottomMargin = dp(4);
         root.addView(dayHeading, dayHeadLp);
 
         ScrollView scroll = new ScrollView(activity);
@@ -1460,7 +1491,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         scroll.setClipToPadding(false);
         LinearLayout list = new LinearLayout(activity);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(0, 0, 0, dp(16));
+        list.setPadding(0, 0, 0, dp(24));
         scroll.addView(list, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(scroll, new LinearLayout.LayoutParams(
@@ -1468,20 +1499,16 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
 
         if (timetableData == null) {
             if (timetableError.length() > 0) {
-                LinearLayout errorCard = new LinearLayout(activity);
-                errorCard.setOrientation(LinearLayout.VERTICAL);
-                errorCard.setPadding(dp(16), dp(16), dp(16), dp(16));
-                errorCard.setBackground(rounded(Color.parseColor("#0B0E10"), Color.parseColor("#2A1E1E"), 16));
-                errorCard.addView(label(activity, "Не удалось загрузить расписание", 15f,
-                        Color.parseColor("#F2F5F7"), true));
-                TextView detail = label(activity, timetableError + "\nПроверь подключение к интернету и попробуй ещё раз.", 12f,
-                        Color.parseColor("#98A2AB"), false);
-                detail.setPadding(0, dp(6), 0, dp(12));
-                errorCard.addView(detail);
-                TextView retry = label(activity, "Повторить", 13f, Color.parseColor("#8FCBFF"), true);
-                retry.setGravity(Gravity.CENTER);
-                retry.setPadding(dp(14), dp(8), dp(14), dp(8));
-                retry.setBackground(rounded(Color.parseColor("#0E2233"), Color.parseColor("#1F425E"), 10));
+                LinearLayout errorBlock = new LinearLayout(activity);
+                errorBlock.setOrientation(LinearLayout.VERTICAL);
+                errorBlock.setPadding(0, dp(24), 0, dp(24));
+                errorBlock.addView(mediumText(activity, "Не удалось загрузить расписание", 15f, textPrimary));
+                TextView detail = label(activity, timetableError + "\nПроверь подключение к интернету и попробуй ещё раз.", 13f,
+                        textSecondary, false);
+                detail.setPadding(0, dp(8), 0, dp(12));
+                errorBlock.addView(detail);
+                TextView retry = mediumText(activity, "Повторить", 13f, accent);
+                retry.setPadding(0, dp(8), dp(16), dp(8));
                 retry.setClickable(true);
                 retry.setOnClickListener(new View.OnClickListener() {
                     @Override
@@ -1493,12 +1520,11 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                         loadTimetable(activity);
                     }
                 });
-                errorCard.addView(retry, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                list.addView(errorCard, new LinearLayout.LayoutParams(
+                errorBlock.addView(retry);
+                list.addView(errorBlock, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             } else {
-                TextView loading = label(activity, "Загрузка расписания…", 13f, Color.parseColor("#7A858F"), false);
+                TextView loading = label(activity, "Загрузка расписания…", 14f, textMuted, false);
                 loading.setGravity(Gravity.CENTER);
                 loading.setPadding(0, dp(56), 0, dp(56));
                 list.addView(loading, new LinearLayout.LayoutParams(
@@ -1543,22 +1569,31 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             }
         }
         if (dayCells.isEmpty()) {
-            LinearLayout emptyCard = new LinearLayout(activity);
-            emptyCard.setOrientation(LinearLayout.VERTICAL);
-            emptyCard.setGravity(Gravity.CENTER);
-            emptyCard.setPadding(dp(16), dp(30), dp(16), dp(30));
-            emptyCard.setBackground(rounded(Color.parseColor("#0B0E10"), Color.parseColor("#1B2024"), 16));
-            emptyCard.addView(label(activity, "Уроков нет", 15f, Color.parseColor("#A7B2BC"), true));
-            TextView emptySub = label(activity, "Свободный день", 12f, Color.parseColor("#707B85"), false);
+            LinearLayout emptyBlock = new LinearLayout(activity);
+            emptyBlock.setOrientation(LinearLayout.VERTICAL);
+            emptyBlock.setGravity(Gravity.CENTER_HORIZONTAL);
+            emptyBlock.setPadding(0, dp(40), 0, dp(40));
+            TextView emptyTitle = mediumText(activity, "Уроков нет", 15f, textSecondary);
+            emptyTitle.setGravity(Gravity.CENTER_HORIZONTAL);
+            emptyBlock.addView(emptyTitle, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView emptySub = label(activity, "Свободный день", 13f, textMuted, false);
+            emptySub.setGravity(Gravity.CENTER_HORIZONTAL);
             LinearLayout.LayoutParams emptySubLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            emptySubLp.topMargin = dp(3);
-            emptyCard.addView(emptySub, emptySubLp);
-            list.addView(emptyCard, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            emptySubLp.topMargin = dp(4);
+            emptyBlock.addView(emptySub, emptySubLp);
+            list.addView(emptyBlock, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             return;
         }
         for (int i = 0; i < dayCells.size(); i++) {
+            if (i > 0) {
+                View rule = new View(activity);
+                rule.setBackgroundColor(hairline);
+                list.addView(rule, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+            }
             JSONObject cell = dayCells.get(i);
             String status = null;
             if (i == activeIndex) {
@@ -1566,15 +1601,15 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             } else if (activeIndex < 0 && i == nextIndex) {
                 status = "далее";
             }
-            View card = createTimetableCard(activity, cell, lessons, status);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(7);
-            list.addView(card, lp);
+            list.addView(createTimetableRow(activity, cell, lessons, status));
         }
     }
 
-    private View createTimetableCard(Activity activity, JSONObject cell, JSONArray lessons, String status) {
+    private View createTimetableRow(Activity activity, JSONObject cell, JSONArray lessons, String status) {
+        final int textPrimary = Color.parseColor("#F1F4F7");
+        final int textSecondary = Color.parseColor("#A7B0BA");
+        final int textMuted = Color.parseColor("#747E88");
+        final int accent = Color.parseColor("#8FCBFF");
         int lessonIndex = cell.optInt("lesson", 0);
         int span = Math.max(1, cell.optInt("span", 1));
         String[] times = timetableCellTime(cell, lessons);
@@ -1583,69 +1618,59 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 : String.valueOf(lessonIndex + 1);
         boolean activeNow = "сейчас".equals(status);
 
-        FrameLayout card = new FrameLayout(activity);
+        FrameLayout container = new FrameLayout(activity);
         if (activeNow) {
-            card.setBackground(rounded(Color.parseColor("#0B1510"), Color.parseColor("#1F5A3A"), 16));
+            container.setBackground(rounded(Color.parseColor("#10161C"), 0, 10));
         } else {
-            card.setBackground(rounded(Color.parseColor("#0B0E10"), Color.parseColor("#1A2024"), 16));
+            container.setBackgroundColor(Color.TRANSPARENT);
         }
-        card.setClipToOutline(true);
-
-        int accentColor = Color.parseColor("#2E6A75");
-        String bgText = cell.optString("bg", "");
-        if (bgText != null && bgText.length() > 0) {
-            try {
-                accentColor = Color.parseColor(bgText);
-            } catch (Throwable ignored) {
-            }
-        }
-        View accent = new View(activity);
-        accent.setBackgroundColor(accentColor);
-        FrameLayout.LayoutParams accentLp = new FrameLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT);
-        accentLp.gravity = Gravity.START;
-        card.addView(accent, accentLp);
 
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(13), dp(10), dp(12), dp(10));
-        FrameLayout.LayoutParams rowLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        card.addView(row, rowLp);
+        row.setGravity(Gravity.TOP);
+        row.setPadding(dp(12), dp(12), dp(12), dp(12));
+        container.addView(row, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout left = new LinearLayout(activity);
         left.setOrientation(LinearLayout.VERTICAL);
-        left.setGravity(Gravity.CENTER_HORIZONTAL);
-        left.addView(label(activity, times[0].length() > 0 ? times[0] : "—", 15f,
-                Color.parseColor("#F2F5F7"), true));
+        TextView startView = mediumText(activity, times[0].length() > 0 ? times[0] : "—", 15f, textPrimary);
+        setTabular(startView);
+        left.addView(startView);
         if (times[1].length() > 0) {
-            left.addView(label(activity, times[1], 10.5f, Color.parseColor("#7B8690"), false));
+            TextView endView = label(activity, times[1], 12f, textMuted, false);
+            setTabular(endView);
+            LinearLayout.LayoutParams endLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            endLp.topMargin = dp(2);
+            left.addView(endView, endLp);
         }
-        TextView badge = label(activity, lessonLabel, 10f, Color.parseColor("#9FB7CA"), true);
-        badge.setGravity(Gravity.CENTER);
-        badge.setPadding(dp(7), dp(2), dp(7), dp(2));
-        badge.setBackground(rounded(Color.parseColor("#11171C"), Color.parseColor("#222A31"), 6));
-        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+        TextView period = label(activity, lessonLabel, 11f, textMuted, false);
+        setTabular(period);
+        LinearLayout.LayoutParams periodLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        badgeLp.topMargin = dp(5);
-        left.addView(badge, badgeLp);
-        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT);
-        leftLp.rightMargin = dp(9);
+        periodLp.topMargin = dp(4);
+        left.addView(period, periodLp);
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT);
+        leftLp.rightMargin = dp(12);
         row.addView(left, leftLp);
-
-        View divider = new View(activity);
-        divider.setBackgroundColor(Color.parseColor("#1A2024"));
-        LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT);
-        dividerLp.rightMargin = dp(11);
-        row.addView(divider, dividerLp);
 
         LinearLayout middle = new LinearLayout(activity);
         middle.setOrientation(LinearLayout.VERTICAL);
 
+        int dotColor = Color.parseColor("#4E9FE8");
+        String bgText = cell.optString("bg", "");
+        if (bgText != null && bgText.length() > 0) {
+            try {
+                dotColor = Color.parseColor(bgText);
+            } catch (Throwable ignored) {
+            }
+        }
+
         JSONArray entries = cell.optJSONArray("entries");
         int entryCount = entries != null ? entries.length() : 0;
         if (entryCount == 0) {
-            middle.addView(label(activity, "—", 16f, Color.parseColor("#F2F5F7"), true));
+            middle.addView(mediumText(activity, "—", 15f, textPrimary));
         } else {
             String lastSubject = null;
             boolean firstSubject = true;
@@ -1661,17 +1686,19 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                     LinearLayout subjectRow = new LinearLayout(activity);
                     subjectRow.setOrientation(LinearLayout.HORIZONTAL);
                     subjectRow.setGravity(Gravity.CENTER_VERTICAL);
-                    TextView subjectView = label(activity, subjectDisplayName(subject), 16f,
-                            Color.parseColor("#F2F5F7"), true);
-                    subjectRow.addView(subjectView, new LinearLayout.LayoutParams(
-                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    View dot = new View(activity);
+                    GradientDrawable dotBg = new GradientDrawable();
+                    dotBg.setShape(GradientDrawable.OVAL);
+                    dotBg.setColor(dotColor);
+                    dot.setBackground(dotBg);
+                    LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(6), dp(6));
+                    dotLp.rightMargin = dp(8);
+                    subjectRow.addView(dot, dotLp);
+                    subjectRow.addView(mediumText(activity, subjectDisplayName(subject), 15f, textPrimary),
+                            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                     if (firstSubject && status != null) {
-                        TextView chip = label(activity, activeNow ? "СЕЙЧАС" : "ДАЛЕЕ", 9f,
-                                activeNow ? Color.parseColor("#6FE3A1") : Color.parseColor("#8FCBFF"), true);
-                        chip.setPadding(dp(7), dp(3), dp(7), dp(3));
-                        chip.setBackground(rounded(
-                                activeNow ? Color.parseColor("#0F2A1E") : Color.parseColor("#0E2233"),
-                                activeNow ? Color.parseColor("#1E5237") : Color.parseColor("#1F425E"), 7));
+                        TextView chip = mediumText(activity, activeNow ? "сейчас" : "далее", 11f,
+                                activeNow ? accent : textMuted);
                         LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                         chipLp.leftMargin = dp(8);
@@ -1680,7 +1707,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                     LinearLayout.LayoutParams subjectLp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     if (!firstSubject) {
-                        subjectLp.topMargin = dp(6);
+                        subjectLp.topMargin = dp(10);
                     }
                     middle.addView(subjectRow, subjectLp);
                     lastSubject = subject;
@@ -1690,24 +1717,19 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 entryRow.setOrientation(LinearLayout.HORIZONTAL);
                 entryRow.setGravity(Gravity.CENTER_VERTICAL);
                 if (entryCount > 1) {
-                    TextView group = label(activity, String.valueOf(i + 1), 9f,
-                            Color.parseColor("#8FCBFF"), true);
+                    TextView group = label(activity, String.valueOf(i + 1), 11f, textMuted, false);
+                    setTabular(group);
                     group.setGravity(Gravity.CENTER);
-                    GradientDrawable groupBg = new GradientDrawable();
-                    groupBg.setShape(GradientDrawable.OVAL);
-                    groupBg.setColor(Color.parseColor("#142739"));
-                    group.setBackground(groupBg);
-                    LinearLayout.LayoutParams groupLp = new LinearLayout.LayoutParams(dp(18), dp(18));
-                    groupLp.rightMargin = dp(6);
+                    LinearLayout.LayoutParams groupLp = new LinearLayout.LayoutParams(dp(14), ViewGroup.LayoutParams.WRAP_CONTENT);
+                    groupLp.rightMargin = dp(4);
                     entryRow.addView(group, groupLp);
                 }
                 TextView teacherView = label(activity, teacher.length() > 0 ? teacher : "—", 13f,
-                        Color.parseColor("#98A2AB"), false);
+                        textSecondary, false);
                 entryRow.addView(teacherView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 if (room.length() > 0) {
-                    TextView roomView = label(activity, room, 10.5f, Color.parseColor("#D8E0E7"), true);
-                    roomView.setPadding(dp(7), dp(2), dp(7), dp(2));
-                    roomView.setBackground(rounded(Color.parseColor("#12171B"), Color.parseColor("#232B32"), 6));
+                    TextView roomView = mediumText(activity, room, 13f, textPrimary);
+                    setTabular(roomView);
                     LinearLayout.LayoutParams roomLp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     roomLp.leftMargin = dp(8);
@@ -1720,7 +1742,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             }
         }
         row.addView(middle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        return card;
+        return container;
     }
 
     private TextView createButton(final Activity activity) {
