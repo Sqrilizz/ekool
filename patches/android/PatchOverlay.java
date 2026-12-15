@@ -1736,16 +1736,19 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
     private TextView createButton(final Activity activity) {
         TextView view = new TextView(activity);
         view.setText("Калькулятор");
-        view.setTextColor(Color.parseColor("#E7E9EC"));
-        view.setTextSize(14f);
-        view.setTypeface(Typeface.DEFAULT_BOLD);
-        view.setPadding(dp(16), dp(10), dp(16), dp(10));
+        view.setTextColor(Color.parseColor("#8FCBFF"));
+        view.setTextSize(13f);
+        try {
+            view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        } catch (Throwable ignored) {
+        }
+        view.setPadding(dp(14), dp(9), dp(14), dp(9));
         GradientDrawable background = new GradientDrawable();
-        background.setColor(Color.parseColor("#163A43"));
-        background.setStroke(dp(1), Color.parseColor("#2A5A64"));
-        background.setCornerRadius(dp(24));
+        background.setColor(Color.parseColor("#0C1116"));
+        background.setStroke(dp(1), Color.parseColor("#1F2A33"));
+        background.setCornerRadius(dp(18));
         view.setBackground(background);
-        view.setElevation(dp(8));
+        view.setElevation(dp(4));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.gravity = Gravity.BOTTOM | Gravity.END;
@@ -1782,49 +1785,15 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         return view;
     }
 
-    private Button calcButton(Activity activity, String text, boolean primary) {
-        Button button = new Button(activity);
-        button.setText(text);
-        button.setAllCaps(false);
-        button.setTextColor(primary ? Color.parseColor("#05131F") : Color.parseColor("#E7E9EC"));
-        button.setTextSize(14f);
-        button.setTypeface(Typeface.DEFAULT_BOLD);
-        button.setMinHeight(0);
-        button.setMinimumHeight(0);
-        button.setMinimumWidth(0);
-        button.setPadding(dp(10), dp(6), dp(10), dp(6));
-        if (primary) {
-            button.setBackground(rounded(Color.parseColor("#4E9FE8"), 0, 10));
-        } else {
-            button.setBackground(rounded(Color.parseColor("#141414"), Color.parseColor("#242424"), 10));
-        }
-        return button;
-    }
-
-    private LinearLayout.LayoutParams lp(int width, int height, float weight) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, height);
-        if (weight > 0f) {
-            params.weight = weight;
-        }
-        return params;
-    }
-
-    private LinearLayout.LayoutParams lpWithTop(int width, int height, int topDp) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, height);
-        params.topMargin = dp(topDp);
-        return params;
-    }
-
-    private String plural(int n, String one, String few, String many) {
-        int a = n % 10;
-        int b = n % 100;
-        if (a == 1 && b != 11) {
-            return one;
-        }
-        if (a >= 2 && a <= 4 && (b < 12 || b > 14)) {
-            return few;
-        }
-        return many;
+    private static final class CalcUi {
+        LinearLayout chips;
+        TextView count;
+        TextView average;
+        TextView targetBadge;
+        TextView status;
+        TextView plan;
+        TextView remaining;
+        TextView[] targetButtons;
     }
 
     private void dismissCalculator() {
@@ -1837,6 +1806,39 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         activeDialog = null;
     }
 
+    private int calcGradeColor(int value) {
+        if (value == 5) {
+            return Color.parseColor("#8FCBFF");
+        }
+        if (value == 4) {
+            return Color.parseColor("#7BE0A3");
+        }
+        if (value == 3) {
+            return Color.parseColor("#F2D07A");
+        }
+        if (value == 2) {
+            return Color.parseColor("#F0A868");
+        }
+        return Color.parseColor("#F07F7F");
+    }
+
+    private TextView calcTextButton(Activity activity, String text, int color) {
+        TextView view = mediumText(activity, text, 13f, color);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(dp(10), dp(8), dp(10), dp(8));
+        view.setBackground(rounded(Color.parseColor("#11161B"), Color.parseColor("#232B32"), 10));
+        view.setClickable(true);
+        return view;
+    }
+
+    private TextView calcStepButton(Activity activity, String text) {
+        TextView view = mediumText(activity, text, 18f, Color.parseColor("#C6CFD8"));
+        view.setGravity(Gravity.CENTER);
+        view.setBackground(rounded(Color.parseColor("#11161B"), Color.parseColor("#232B32"), 10));
+        view.setClickable(true);
+        return view;
+    }
+
     private void showCalculator(final Activity activity, String gradesCsv) {
         dismissCalculator();
         final List<Integer> grades = new ArrayList<Integer>();
@@ -1845,17 +1847,12 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             for (String part : parts) {
                 try {
                     int value = Integer.parseInt(part.trim());
-                    if (value >= 1 && value <= 5) {
+                    if (value >= 1 && value <= 5 && grades.size() < 30) {
                         grades.add(value);
                     }
                 } catch (NumberFormatException ignored) {
                 }
             }
-        }
-        if (grades.isEmpty()) {
-            grades.add(2);
-            grades.add(3);
-            grades.add(3);
         }
 
         final int[] target = {4};
@@ -1865,28 +1862,77 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         activeDialog = dialog;
         ScrollView scroll = new ScrollView(activity);
         scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
         final LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18), dp(16), dp(18), dp(12));
-        root.setBackground(rounded(Color.parseColor("#0C0C0C"), Color.parseColor("#1A1A1A"), 18));
-        scroll.addView(root);
+        root.setPadding(dp(20), dp(16), dp(20), dp(16));
+        root.setBackground(rounded(Color.parseColor("#0C0C0C"), Color.parseColor("#1E242A"), 22));
+        scroll.addView(root, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        root.addView(label(activity, "Калькулятор оценок", 22f, Color.parseColor("#E7E9EC"), true));
-        TextView subtitle = label(activity, "Оценки из предмета уже подставлены — можно менять.", 12.5f, Color.parseColor("#8F969E"), false);
-        subtitle.setPadding(0, dp(4), 0, dp(10));
-        root.addView(subtitle);
+        LinearLayout headerRow = new LinearLayout(activity);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = mediumText(activity, "Калькулятор оценок", 20f, Color.parseColor("#F1F4F7"));
+        headerRow.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView close = label(activity, "✕", 15f, Color.parseColor("#8A949E"), false);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(rounded(Color.parseColor("#11161B"), Color.parseColor("#232B32"), 17));
+        close.setClickable(true);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dismissCalculator();
+            }
+        });
+        headerRow.addView(close, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        root.addView(headerRow);
 
-        final TextView gradesView = label(activity, "", 16f, Color.parseColor("#E7E9EC"), true);
-        root.addView(gradesView);
+        TextView subtitle = label(activity,
+                "Оценки из предмета уже подставлены. Нажми на оценку, чтобы убрать её.", 12f,
+                Color.parseColor("#7C8792"), false);
+        subtitle.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams subtitleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subtitleLp.topMargin = dp(4);
+        subtitleLp.bottomMargin = dp(14);
+        root.addView(subtitle, subtitleLp);
+
+        LinearLayout gradesHeader = new LinearLayout(activity);
+        gradesHeader.setOrientation(LinearLayout.HORIZONTAL);
+        gradesHeader.setGravity(Gravity.CENTER_VERTICAL);
+        gradesHeader.addView(mediumText(activity, "Оценки", 13f, Color.parseColor("#A7B0BA")),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView countView = label(activity, "", 12f, Color.parseColor("#5F6A74"), false);
+        gradesHeader.addView(countView);
+        root.addView(gradesHeader);
+
+        final LinearLayout chipsContainer = new LinearLayout(activity);
+        chipsContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipsLp.topMargin = dp(8);
+        chipsLp.bottomMargin = dp(8);
+        root.addView(chipsContainer, chipsLp);
+
+        TextView addTitle = mediumText(activity, "Добавить оценку", 13f, Color.parseColor("#A7B0BA"));
+        LinearLayout.LayoutParams addTitleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        addTitleLp.bottomMargin = dp(6);
+        root.addView(addTitle, addTitleLp);
 
         LinearLayout quickRow = new LinearLayout(activity);
         quickRow.setOrientation(LinearLayout.HORIZONTAL);
-        quickRow.setPadding(0, dp(10), 0, 0);
         root.addView(quickRow);
         final int[] gradeValues = {5, 4, 3, 2, 1};
+        final CalcUi ui = new CalcUi();
         for (int value : gradeValues) {
-            Button b = calcButton(activity, String.valueOf(value), false);
             final int gradeValue = value;
+            TextView b = mediumText(activity, String.valueOf(value), 18f, calcGradeColor(value));
+            b.setGravity(Gravity.CENTER);
+            b.setBackground(rounded(Color.parseColor("#11161B"), Color.parseColor("#242C34"), 14));
+            b.setClickable(true);
             b.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -1894,110 +1940,175 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                         grades.remove(0);
                     }
                     grades.add(gradeValue);
-                    updateCalcUi(activity, grades, target, remaining, gradesView, null);
+                    updateCalcUi(activity, grades, target, remaining, ui);
                 }
             });
-            LinearLayout.LayoutParams params = lp(0, dp(44), 1f);
-            params.setMargins(dp(2), 0, dp(2), 0);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(46), 1f);
+            params.setMargins(dp(3), 0, dp(3), 0);
             quickRow.addView(b, params);
         }
 
         LinearLayout editRow = new LinearLayout(activity);
         editRow.setOrientation(LinearLayout.HORIZONTAL);
-        editRow.setPadding(0, dp(8), 0, 0);
-        root.addView(editRow);
-        Button removeBtn = calcButton(activity, "Убрать", false);
+        LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        editLp.topMargin = dp(10);
+        root.addView(editRow, editLp);
+        TextView removeBtn = calcTextButton(activity, "Убрать последнюю", Color.parseColor("#A7B0BA"));
         removeBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (!grades.isEmpty()) {
                     grades.remove(grades.size() - 1);
                 }
-                updateCalcUi(activity, grades, target, remaining, gradesView, null);
+                updateCalcUi(activity, grades, target, remaining, ui);
             }
         });
-        editRow.addView(removeBtn, lp(0, dp(40), 1f));
-        Button clearBtn = calcButton(activity, "Очистить", false);
+        editRow.addView(removeBtn, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        TextView clearBtn = calcTextButton(activity, "Очистить", Color.parseColor("#A7B0BA"));
         clearBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 grades.clear();
-                updateCalcUi(activity, grades, target, remaining, gradesView, null);
+                updateCalcUi(activity, grades, target, remaining, ui);
             }
         });
-        LinearLayout.LayoutParams clearParams = lp(0, dp(40), 1f);
-        clearParams.setMargins(dp(8), 0, 0, 0);
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(0, dp(38), 1f);
+        clearParams.leftMargin = dp(8);
         editRow.addView(clearBtn, clearParams);
 
-        TextView targetTitle = label(activity, "Цель за триместр", 12.5f, Color.parseColor("#8F969E"), true);
-        targetTitle.setPadding(0, dp(14), 0, dp(6));
-        root.addView(targetTitle);
+        TextView targetTitle = mediumText(activity, "Цель за триместр", 13f, Color.parseColor("#A7B0BA"));
+        LinearLayout.LayoutParams targetTitleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        targetTitleLp.topMargin = dp(16);
+        targetTitleLp.bottomMargin = dp(8);
+        root.addView(targetTitle, targetTitleLp);
 
-        final LinearLayout targetRow = new LinearLayout(activity);
+        LinearLayout targetRow = new LinearLayout(activity);
         targetRow.setOrientation(LinearLayout.HORIZONTAL);
         root.addView(targetRow);
-        final Button[] targetButtons = new Button[TARGET_ORDER.length];
+        final TextView[] targetButtons = new TextView[TARGET_ORDER.length];
+        ui.targetButtons = targetButtons;
         for (int i = 0; i < TARGET_ORDER.length; i++) {
             final int targetValue = TARGET_ORDER[i];
-            Button b = calcButton(activity, String.valueOf(targetValue), false);
+            TextView b = mediumText(activity, String.valueOf(targetValue), 14f, Color.parseColor("#A7B0BA"));
+            b.setGravity(Gravity.CENTER);
+            b.setClickable(true);
             targetButtons[i] = b;
             b.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     target[0] = targetValue;
-                    updateCalcUi(activity, grades, target, remaining, gradesView, targetButtons);
+                    updateCalcUi(activity, grades, target, remaining, ui);
                 }
             });
-            LinearLayout.LayoutParams params = lp(0, dp(42), 1f);
-            params.setMargins(dp(2), 0, dp(2), 0);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(40), 1f);
+            params.setMargins(dp(3), 0, dp(3), 0);
             targetRow.addView(b, params);
         }
 
-        TextView remainingTitle = label(activity, "Сколько ещё работ", 12.5f, Color.parseColor("#8F969E"), true);
-        remainingTitle.setPadding(0, dp(14), 0, dp(6));
-        root.addView(remainingTitle);
-
-        final LinearLayout remainingRow = new LinearLayout(activity);
+        LinearLayout remainingRow = new LinearLayout(activity);
         remainingRow.setOrientation(LinearLayout.HORIZONTAL);
         remainingRow.setGravity(Gravity.CENTER_VERTICAL);
-        root.addView(remainingRow);
-        Button minus = calcButton(activity, "−", false);
+        LinearLayout.LayoutParams remainingLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        remainingLp.topMargin = dp(14);
+        root.addView(remainingRow, remainingLp);
+        remainingRow.addView(mediumText(activity, "Осталось работ", 13f, Color.parseColor("#A7B0BA")),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView minus = calcStepButton(activity, "−");
         minus.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 remaining[0] = Math.max(0, remaining[0] - 1);
-                updateCalcUi(activity, grades, target, remaining, gradesView, targetButtons);
+                updateCalcUi(activity, grades, target, remaining, ui);
             }
         });
-        remainingRow.addView(minus, lp(dp(52), dp(40), 0f));
-        final TextView remainingView = label(activity, "", 16f, Color.parseColor("#E7E9EC"), true);
+        remainingRow.addView(minus, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        final TextView remainingView = mediumText(activity, "", 16f, Color.parseColor("#F1F4F7"));
         remainingView.setGravity(Gravity.CENTER);
-        remainingRow.addView(remainingView, lp(0, dp(40), 1f));
-        Button plus = calcButton(activity, "+", false);
+        setTabular(remainingView);
+        remainingRow.addView(remainingView, new LinearLayout.LayoutParams(dp(44), dp(38)));
+        TextView plus = calcStepButton(activity, "+");
         plus.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 remaining[0] = Math.min(30, remaining[0] + 1);
-                updateCalcUi(activity, grades, target, remaining, gradesView, targetButtons);
+                updateCalcUi(activity, grades, target, remaining, ui);
             }
         });
-        remainingRow.addView(plus, lp(dp(52), dp(40), 0f));
+        remainingRow.addView(plus, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
-        final TextView resultView = label(activity, "", 14f, Color.parseColor("#C9CED3"), false);
-        resultView.setLineSpacing(dp(3), 1f);
-        resultView.setPadding(0, dp(14), 0, dp(6));
-        root.addView(resultView);
+        LinearLayout resultCard = new LinearLayout(activity);
+        resultCard.setOrientation(LinearLayout.VERTICAL);
+        resultCard.setPadding(dp(14), dp(13), dp(14), dp(13));
+        resultCard.setBackground(rounded(Color.parseColor("#10161C"), Color.parseColor("#1E262D"), 14));
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.topMargin = dp(16);
+        root.addView(resultCard, cardLp);
 
-        Button done = calcButton(activity, "Готово", true);
+        LinearLayout resultTop = new LinearLayout(activity);
+        resultTop.setOrientation(LinearLayout.HORIZONTAL);
+        resultTop.setGravity(Gravity.CENTER_VERTICAL);
+        resultCard.addView(resultTop);
+        final TextView averageView = mediumText(activity, "", 30f, Color.parseColor("#F1F4F7"));
+        setTabular(averageView);
+        resultTop.addView(averageView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout resultCaptions = new LinearLayout(activity);
+        resultCaptions.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams captionsLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        captionsLp.leftMargin = dp(12);
+        resultTop.addView(resultCaptions, captionsLp);
+        resultCaptions.addView(label(activity, "средний балл", 11f, Color.parseColor("#7C8792"), false));
+        final TextView targetBadge = mediumText(activity, "", 11f, Color.parseColor("#8FCBFF"));
+        targetBadge.setGravity(Gravity.CENTER);
+        targetBadge.setPadding(dp(8), dp(3), dp(8), dp(3));
+        targetBadge.setBackground(rounded(Color.parseColor("#0E1C28"), Color.parseColor("#1D3548"), 8));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        badgeLp.topMargin = dp(5);
+        resultCaptions.addView(targetBadge, badgeLp);
+
+        final TextView statusView = label(activity, "", 12.5f, Color.parseColor("#A7B0BA"), false);
+        statusView.setLineSpacing(dp(3), 1f);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusLp.topMargin = dp(10);
+        resultCard.addView(statusView, statusLp);
+        final TextView planView = label(activity, "", 12f, Color.parseColor("#8A949E"), false);
+        planView.setLineSpacing(dp(3), 1f);
+        LinearLayout.LayoutParams planLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        planLp.topMargin = dp(6);
+        resultCard.addView(planView, planLp);
+
+        ui.chips = chipsContainer;
+        ui.count = countView;
+        ui.average = averageView;
+        ui.targetBadge = targetBadge;
+        ui.status = statusView;
+        ui.plan = planView;
+        ui.remaining = remainingView;
+
+        TextView done = mediumText(activity, "Готово", 15f, Color.parseColor("#06121A"));
+        done.setGravity(Gravity.CENTER);
+        done.setBackground(rounded(Color.parseColor("#8FCBFF"), 0, 12));
+        done.setClickable(true);
         done.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 dismissCalculator();
             }
         });
-        root.addView(done, lpWithTop(ViewGroup.LayoutParams.MATCH_PARENT, dp(44), 8));
+        LinearLayout.LayoutParams doneLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        doneLp.topMargin = dp(16);
+        root.addView(done, doneLp);
 
-        updateCalcUi(activity, grades, target, remaining, gradesView, targetButtons, remainingView, resultView);
+        updateCalcUi(activity, grades, target, remaining, ui);
 
         dialog.setContentView(scroll);
         dialog.setCanceledOnTouchOutside(true);
@@ -2005,17 +2116,29 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int width = (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.92f);
+            int width = (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.94f);
             window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
             window.setGravity(Gravity.CENTER);
             try {
                 WindowManager.LayoutParams lp = window.getAttributes();
-                lp.dimAmount = 0.65f;
+                lp.dimAmount = 0.72f;
                 window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
                 window.setAttributes(lp);
             } catch (Throwable ignored) {
             }
         }
+    }
+
+    private String plural(int n, String one, String few, String many) {
+        int a = n % 10;
+        int b = n % 100;
+        if (a == 1 && b != 11) {
+            return one;
+        }
+        if (a >= 2 && a <= 4 && (b < 12 || b > 14)) {
+            return few;
+        }
+        return many;
     }
 
     private float thresholdFor(int target) {
@@ -2031,47 +2154,78 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         return 1.5f;
     }
 
-    private void updateCalcUi(Activity activity, List<Integer> grades, int[] target, int[] remaining,
-                              TextView gradesView, Button[] targetButtons) {
-        updateCalcUi(activity, grades, target, remaining, gradesView, targetButtons, null, null);
-    }
-
-    private void updateCalcUi(Activity activity, List<Integer> grades, int[] target, int[] remaining,
-                              TextView gradesView, Button[] targetButtons,
-                              TextView remainingView, TextView resultView) {
-        if (gradesView != null) {
+    private void updateCalcUi(final Activity activity, final List<Integer> grades,
+                              final int[] target, final int[] remaining, final CalcUi ui) {
+        if (ui == null) {
+            return;
+        }
+        if (ui.count != null) {
+            ui.count.setText(grades.size() + " " + plural(grades.size(), "оценка", "оценки", "оценок"));
+        }
+        if (ui.chips != null) {
+            ui.chips.removeAllViews();
             if (grades.isEmpty()) {
-                gradesView.setText("Оценок пока нет");
+                TextView empty = label(activity,
+                        "Пока нет оценок — добавь их кнопками ниже.", 13f,
+                        Color.parseColor("#747E88"), false);
+                empty.setPadding(0, dp(6), 0, dp(6));
+                ui.chips.addView(empty);
             } else {
-                StringBuilder sb = new StringBuilder("Оценки: ");
+                LinearLayout row = null;
                 for (int i = 0; i < grades.size(); i++) {
-                    if (i > 0) {
-                        sb.append(" / ");
+                    if (i % 6 == 0) {
+                        row = new LinearLayout(activity);
+                        row.setOrientation(LinearLayout.HORIZONTAL);
+                        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        if (i > 0) {
+                            rowLp.topMargin = dp(8);
+                        }
+                        ui.chips.addView(row, rowLp);
                     }
-                    sb.append(grades.get(i));
+                    final int index = i;
+                    int value = grades.get(i);
+                    TextView chip = mediumText(activity, String.valueOf(value), 15f, calcGradeColor(value));
+                    chip.setGravity(Gravity.CENTER);
+                    chip.setBackground(rounded(Color.parseColor("#11161B"), Color.parseColor("#242C34"), 12));
+                    chip.setClickable(true);
+                    chip.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            if (index < grades.size()) {
+                                grades.remove(index);
+                                updateCalcUi(activity, grades, target, remaining, ui);
+                            }
+                        }
+                    });
+                    LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+                    chipLp.rightMargin = dp(8);
+                    row.addView(chip, chipLp);
                 }
-                gradesView.setText(sb.toString());
             }
         }
-        if (targetButtons != null) {
-            for (int i = 0; i < targetButtons.length; i++) {
-                Button b = targetButtons[i];
+        if (ui.targetButtons != null) {
+            for (int i = 0; i < ui.targetButtons.length; i++) {
+                TextView b = ui.targetButtons[i];
                 if (b == null) {
                     continue;
                 }
                 if (TARGET_ORDER[i] == target[0]) {
-                    b.setBackground(rounded(Color.parseColor("#4E9FE8"), 0, 10));
-                    b.setTextColor(Color.parseColor("#05131F"));
+                    b.setBackground(rounded(Color.parseColor("#8FCBFF"), 0, 11));
+                    b.setTextColor(Color.parseColor("#06121A"));
                 } else {
-                    b.setBackground(rounded(Color.parseColor("#141414"), Color.parseColor("#242424"), 10));
-                    b.setTextColor(Color.parseColor("#E7E9EC"));
+                    b.setBackground(rounded(Color.parseColor("#11161B"), Color.parseColor("#232B32"), 11));
+                    b.setTextColor(Color.parseColor("#A7B0BA"));
                 }
             }
         }
-        if (remainingView != null) {
-            remainingView.setText(remaining[0] + " " + plural(remaining[0], "работа", "работы", "работ"));
+        if (ui.remaining != null) {
+            ui.remaining.setText(String.valueOf(remaining[0]));
         }
-        if (resultView == null) {
+        if (ui.targetBadge != null) {
+            ui.targetBadge.setText("Цель " + target[0]);
+        }
+        if (ui.average == null || ui.status == null) {
             return;
         }
         int n = grades.size();
@@ -2080,64 +2234,68 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             sum += value;
         }
         float threshold = thresholdFor(target[0]);
-        float avg = n > 0 ? (float) sum / (float) n : 0f;
-        int rem = remaining[0];
-        StringBuilder out = new StringBuilder();
         if (n == 0) {
-            out.append("Средний: —   ·   порог для «").append(target[0]).append("»: ")
-                    .append(String.format(java.util.Locale.US, "%.2f", threshold)).append("\n\n");
-            out.append("Добавь оценки кнопками выше.");
+            ui.average.setText("—");
+            ui.status.setTextColor(Color.parseColor("#8F969E"));
+            ui.status.setText("Добавь оценки, чтобы посчитать средний балл.");
+            if (ui.plan != null) {
+                ui.plan.setVisibility(View.GONE);
+            }
+            return;
+        }
+        float avg = (float) sum / (float) n;
+        ui.average.setText(String.format(java.util.Locale.US, "%.2f", avg));
+        if (avg + 0.0001f >= threshold) {
+            ui.status.setTextColor(Color.parseColor("#7BE0A3"));
+            ui.status.setText("Для «" + target[0] + "» уже хватает.");
         } else {
-            out.append("Средний: ").append(String.format(java.util.Locale.US, "%.2f", avg))
-                    .append("   ·   порог для «").append(target[0]).append("»: ")
-                    .append(String.format(java.util.Locale.US, "%.2f", threshold));
-            out.append("\n\n");
-            if (avg + 0.0001f >= threshold) {
-                out.append("Для «").append(target[0]).append("» уже хватает. Следи, чтобы средний не опустился ниже ")
-                        .append(String.format(java.util.Locale.US, "%.2f", threshold)).append(".");
-            } else {
-                int k = 0;
-                while (k < 200 && (float) (sum + 5 * k) / (float) (n + k) < threshold - 0.0001f) {
-                    k++;
-                }
-                float nextAvg = (float) (sum + 5 * k) / (float) (n + k);
-                out.append("Минимум нужно ещё ").append(k).append(" ")
-                        .append(plural(k, "пятёрка", "пятёрки", "пятёрок")).append(" → средний ")
-                        .append(String.format(java.util.Locale.US, "%.2f", nextAvg)).append(".");
+            int k = 0;
+            while (k < 200 && (float) (sum + 5 * k) / (float) (n + k) < threshold - 0.0001f) {
+                k++;
             }
+            float nextAvg = (float) (sum + 5 * k) / (float) (n + k);
+            ui.status.setTextColor(Color.parseColor("#F2D07A"));
+            ui.status.setText("Нужно ещё " + k + " " + plural(k, "пятёрка", "пятёрки", "пятёрок")
+                    + " → " + String.format(java.util.Locale.US, "%.2f", nextAvg) + ".");
         }
-        if (rem > 0) {
-            int totalNeeded = (int) Math.ceil((double) threshold * (double) (n + rem) - 0.000001);
-            int neededSum = totalNeeded - sum;
-            int maxSum = 5 * rem;
-            out.append("\n\n");
-            if (neededSum <= rem) {
-                float finalAvg = (float) (sum + rem) / (float) (n + rem);
-                out.append("Если осталось ").append(rem).append(" ").append(plural(rem, "работа", "работы", "работ"))
-                        .append(": можно любые оценки (даже все «1» дадут ")
-                        .append(String.format(java.util.Locale.US, "%.2f", finalAvg)).append(").");
-            } else if (neededSum > maxSum) {
-                float maxAvg = (float) (sum + maxSum) / (float) (n + rem);
-                out.append("Если осталось ").append(rem).append(" ").append(plural(rem, "работа", "работы", "работ"))
-                        .append(": не хватит — даже все «5» дадут максимум ")
-                        .append(String.format(java.util.Locale.US, "%.2f", maxAvg)).append(".");
-            } else {
-                int base = neededSum / rem;
-                int rest = neededSum - base * rem;
-                StringBuilder plan = new StringBuilder();
-                for (int i = 0; i < rem; i++) {
-                    if (i > 0) {
-                        plan.append(" / ");
-                    }
-                    plan.append(base + (i < rest ? 1 : 0));
+        if (ui.plan == null) {
+            return;
+        }
+        int rem = remaining[0];
+        if (rem <= 0) {
+            ui.plan.setVisibility(View.GONE);
+            ui.plan.setText("");
+            return;
+        }
+        int totalNeeded = (int) Math.ceil((double) threshold * (double) (n + rem) - 0.000001);
+        int neededSum = totalNeeded - sum;
+        int maxSum = 5 * rem;
+        String planText;
+        if (neededSum <= rem) {
+            float finalAvg = (float) (sum + rem) / (float) (n + rem);
+            planText = "Осталось работ: " + rem + ". Достаточно любых оценок — даже все «1» дадут "
+                    + String.format(java.util.Locale.US, "%.2f", finalAvg) + ".";
+        } else if (neededSum > maxSum) {
+            float maxAvg = (float) (sum + maxSum) / (float) (n + rem);
+            planText = "Осталось работ: " + rem + ". Не хватит даже с одними «5» — максимум "
+                    + String.format(java.util.Locale.US, "%.2f", maxAvg) + ".";
+        } else {
+            int base = neededSum / rem;
+            int rest = neededSum - base * rem;
+            StringBuilder plan = new StringBuilder();
+            for (int i = 0; i < rem; i++) {
+                if (i > 0) {
+                    plan.append(" / ");
                 }
-                float finalAvg = (float) (sum + neededSum) / (float) (n + rem);
-                out.append("Если осталось ").append(rem).append(" ").append(plural(rem, "работа", "работы", "работ"))
-                        .append(": нужна сумма ").append(neededSum).append(" из ").append(maxSum)
-                        .append(" — например ").append(plan).append(" → ")
-                        .append(String.format(java.util.Locale.US, "%.2f", finalAvg)).append(".");
+                plan.append(base + (i < rest ? 1 : 0));
             }
+            float finalAvg = (float) (sum + neededSum) / (float) (n + rem);
+            planText = "Осталось работ: " + rem + ". Нужна сумма " + neededSum + " из " + maxSum
+                    + " — например " + plan + " → "
+                    + String.format(java.util.Locale.US, "%.2f", finalAvg) + ".";
         }
-        resultView.setText(out.toString());
+        ui.plan.setVisibility(View.VISIBLE);
+        ui.plan.setText(planText);
     }
+
 }

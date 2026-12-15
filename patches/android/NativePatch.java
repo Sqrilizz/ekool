@@ -38,6 +38,33 @@ public final class NativePatch {
     private static final Object WEB_CACHE_LOCKS_GUARD = new Object();
     private static final Map<String, Object> WEB_CACHE_LOCKS = new HashMap<String, Object>();
     private static android.content.Context appContext;
+    private static final long MESSAGING_API_CACHE_MS = 30000L;
+    private static final Object MESSAGING_API_LOCK = new Object();
+    private static final Map<String, MessagingApiResponse> MESSAGING_API_CACHE = new HashMap<String, MessagingApiResponse>();
+    private static final Map<String, MessagingFetchTask> MESSAGING_API_INFLIGHT = new HashMap<String, MessagingFetchTask>();
+    private static String messagingTokenValue = "";
+    private static final String[] MESSAGING_PREFETCH_PATHS = {
+            "/users/me/settings",
+            "/users/me",
+            "/users/me/announcements",
+            "/v2/conversations?page=1&search=&filter=&empty=true&forwarding=false"
+    };
+    private static JSONObject lastGradeCache;
+
+    private static final class MessagingApiResponse {
+        byte[] body;
+        String mime;
+        String encoding;
+        int status;
+        String reason;
+        Map<String, String> headers;
+        long fetchedAt;
+    }
+
+    private static final class MessagingFetchTask {
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        volatile MessagingApiResponse response;
+    }
 
     private static String authHeader = "";
     private static String timetableUrl = DEFAULT_TIMETABLE_URL;
@@ -168,7 +195,13 @@ public final class NativePatch {
             if (request == null || request.getUrl() == null) {
                 return null;
             }
-            return interceptWebUrl(view, request.getUrl().toString());
+            String url = request.getUrl().toString();
+            android.webkit.WebResourceResponse api = interceptMessagingApi(
+                    url, request.getMethod(), request.getRequestHeaders());
+            if (api != null) {
+                return api;
+            }
+            return interceptWebUrl(view, url);
         } catch (Throwable error) {
             android.util.Log.e("MkoolNative", "web intercept failed", error);
             return null;
@@ -214,6 +247,9 @@ public final class NativePatch {
         if (isAnalyticsHost(host)) {
             return emptyAnalyticsResponse();
         }
+        if ("messaging.ekool.eu".equals(host)) {
+            maybeStartMessagingPrefetch(url);
+        }
         return interceptStaticWebAsset(view, url);
     }
 
@@ -242,6 +278,355 @@ public final class NativePatch {
         return new android.webkit.WebResourceResponse(
                 "application/javascript", "utf-8", 200, "OK", headers,
                 new java.io.ByteArrayInputStream(bytes));
+    }
+
+    private static void maybeStartMessagingPrefetch(String rawUrl) {
+        try {
+            if (rawUrl == null) {
+                return;
+            }
+            Matcher matcher = Pattern.compile("[?&#]token2=([^&#]+)").matcher(rawUrl);
+            if (!matcher.find()) {
+                return;
+            }
+            String token = android.net.Uri.decode(matcher.group(1));
+            if (token == null || token.length() < 10) {
+                return;
+            }
+            String auth = "Bearer " + token;
+            List<MessagingFetchTask> started = new ArrayList<MessagingFetchTask>();
+            List<String> startedUrls = new ArrayList<String>();
+            synchronized (MESSAGING_API_LOCK) {
+                if (!token.equals(messagingTokenValue)) {
+                    messagingTokenValue = token;
+                    MESSAGING_API_CACHE.clear();
+                }
+                long now = System.currentTimeMillis();
+                for (int i = 0; i < MESSAGING_PREFETCH_PATHS.length; i++) {
+                    String url = "https://messaging-api.ekool.eu" + MESSAGING_PREFETCH_PATHS[i];
+                    MessagingApiResponse cached = MESSAGING_API_CACHE.get(url);
+                    if (cached != null && now - cached.fetchedAt < 5000L) {
+                        continue;
+                    }
+                    if (MESSAGING_API_INFLIGHT.containsKey(url)) {
+                        continue;
+                    }
+                    MessagingFetchTask task = new MessagingFetchTask();
+                    MESSAGING_API_INFLIGHT.put(url, task);
+                    started.add(task);
+                    startedUrls.add(url);
+                }
+            }
+            for (int i = 0; i < started.size(); i++) {
+                startMessagingFetch(startedUrls.get(i), auth, started.get(i));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void startMessagingFetch(final String url, final String auth,
+                                            final MessagingFetchTask task) {
+        Thread thread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                MessagingApiResponse response = null;
+                try {
+                    response = fetchMessagingGet(url, auth);
+                } catch (Throwable ignored) {
+                }
+                synchronized (MESSAGING_API_LOCK) {
+                    if (response != null && auth.equals("Bearer " + messagingTokenValue)) {
+                        MESSAGING_API_CACHE.put(url, response);
+                    }
+                    if (MESSAGING_API_INFLIGHT.get(url) == task) {
+                        MESSAGING_API_INFLIGHT.remove(url);
+                    }
+                }
+                task.response = response;
+                task.latch.countDown();
+            }
+        }, "MkoolMessagingFetch");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private static android.webkit.WebResourceResponse interceptMessagingApi(
+            String url, String method, Map<String, String> requestHeaders) {
+        try {
+            if (url == null) {
+                return null;
+            }
+            android.net.Uri uri = android.net.Uri.parse(url);
+            String host = uri.getHost();
+            if (host == null || !"messaging-api.ekool.eu".equalsIgnoreCase(host)) {
+                return null;
+            }
+            if ("OPTIONS".equalsIgnoreCase(method)) {
+                return messagingCorsPreflight();
+            }
+            if (!"GET".equalsIgnoreCase(method)) {
+                return null;
+            }
+            String path = uri.getPath();
+            if (path == null) {
+                return null;
+            }
+            boolean cacheable = "/users/me".equals(path)
+                    || "/users/me/settings".equals(path)
+                    || "/users/me/announcements".equals(path)
+                    || "/v2/conversations".equals(path);
+            if (!cacheable) {
+                return null;
+            }
+            String auth = null;
+            if (requestHeaders != null) {
+                for (Map.Entry<String, String> entry : requestHeaders.entrySet()) {
+                    if (entry.getKey() != null && "authorization".equalsIgnoreCase(entry.getKey())) {
+                        auth = entry.getValue();
+                        break;
+                    }
+                }
+            }
+            if (auth == null || auth.length() == 0) {
+                return null;
+            }
+            String key = url;
+            MessagingFetchTask task = null;
+            synchronized (MESSAGING_API_LOCK) {
+                MessagingApiResponse cached = MESSAGING_API_CACHE.get(key);
+                if (cached != null && System.currentTimeMillis() - cached.fetchedAt <= MESSAGING_API_CACHE_MS
+                        && auth.equals("Bearer " + messagingTokenValue)) {
+                    return messagingApiResponse(cached);
+                }
+                task = MESSAGING_API_INFLIGHT.get(key);
+                if (task == null) {
+                    task = new MessagingFetchTask();
+                    MESSAGING_API_INFLIGHT.put(key, task);
+                    startMessagingFetch(key, auth, task);
+                }
+            }
+            task.latch.await(1500L, java.util.concurrent.TimeUnit.MILLISECONDS);
+            MessagingApiResponse response = task.response;
+            if (response != null) {
+                return messagingApiResponse(response);
+            }
+            return null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static MessagingApiResponse fetchMessagingGet(String url, String auth) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection(java.net.Proxy.NO_PROXY);
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(6000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("Authorization", auth);
+            conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+            conn.setRequestProperty("Accept-Language", "et,en;q=0.9");
+            conn.setRequestProperty("Origin", "https://messaging.ekool.eu");
+            conn.setRequestProperty("Referer", "https://messaging.ekool.eu/");
+            conn.setRequestProperty("User-Agent", WEB_CACHE_UA);
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 400) {
+                return null;
+            }
+            InputStream in = conn.getInputStream();
+            java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+            try {
+                byte[] chunk = new byte[16384];
+                int count;
+                while ((count = in.read(chunk)) > 0) {
+                    buffer.write(chunk, 0, count);
+                }
+            } finally {
+                try {
+                    in.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            MessagingApiResponse response = new MessagingApiResponse();
+            response.body = buffer.toByteArray();
+            response.status = code;
+            response.reason = conn.getResponseMessage() == null ? "OK" : conn.getResponseMessage();
+            String contentType = conn.getContentType();
+            String mime = "application/json";
+            String encoding = "utf-8";
+            if (contentType != null) {
+                String lower = contentType.toLowerCase(Locale.US);
+                int semi = lower.indexOf(';');
+                String m = (semi >= 0 ? lower.substring(0, semi) : lower).trim();
+                if (m.length() > 0) {
+                    mime = m;
+                }
+                int cs = lower.indexOf("charset=");
+                if (cs >= 0) {
+                    encoding = lower.substring(cs + 8).trim();
+                    int end = encoding.indexOf(';');
+                    if (end >= 0) {
+                        encoding = encoding.substring(0, end).trim();
+                    }
+                    encoding = encoding.replace("\"", "");
+                }
+            }
+            response.mime = mime;
+            response.encoding = encoding;
+            try {
+                JSONObject parsedBody = new JSONObject(new String(response.body, "UTF-8"));
+            } catch (Throwable parseError) {
+            }
+            Map<String, String> headers = new HashMap<String, String>();
+            headers.put("Access-Control-Allow-Origin", "https://messaging.ekool.eu");
+            headers.put("Access-Control-Allow-Credentials", "true");
+            headers.put("Cache-Control", "no-store");
+            headers.put("Content-Type", mime + (encoding == null ? "" : "; charset=" + encoding));
+            headers.put("Content-Length", String.valueOf(response.body.length));
+            response.headers = headers;
+            response.fetchedAt = System.currentTimeMillis();
+            return response;
+        } catch (Throwable error) {
+            return null;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    private static android.webkit.WebResourceResponse messagingApiResponse(MessagingApiResponse response) {
+        return new android.webkit.WebResourceResponse(
+                response.mime, response.encoding, response.status, response.reason,
+                new HashMap<String, String>(response.headers),
+                new java.io.ByteArrayInputStream(response.body));
+    }
+
+    private static android.webkit.WebResourceResponse messagingCorsPreflight() {
+        Map<String, String> headers = new HashMap<String, String>();
+        headers.put("Access-Control-Allow-Origin", "https://messaging.ekool.eu");
+        headers.put("Access-Control-Allow-Credentials", "true");
+        headers.put("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+        headers.put("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, Accept-Language, X-Requested-With, X-Language");
+        headers.put("Access-Control-Max-Age", "600");
+        headers.put("Cache-Control", "no-store");
+        headers.put("Content-Type", "text/plain; charset=utf-8");
+        headers.put("Content-Length", "0");
+        return new android.webkit.WebResourceResponse(
+                "text/plain", "utf-8", 200, "OK", headers,
+                new java.io.ByteArrayInputStream(new byte[0]));
+    }
+
+    static JSONObject latestGradeForNotification(String preferredId) {
+        try {
+            if (roleStudentId.length() > 0 && authHeader.length() > 0) {
+                JSONObject payload = new JSONObject();
+                payload.put("version", APP_VERSION);
+                Object result = upstreamJson(API_BASE + "/legacy/feed/" + roleStudentId,
+                        "POST", authHeader, payload, 6000);
+                if (result instanceof JSONArray) {
+                    JSONObject latest = pickLatestGrade((JSONArray) result, preferredId);
+                    if (latest != null) {
+                        saveLatestGrade(latest);
+                        return latest;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return loadCachedLatestGrade();
+    }
+
+    private static JSONObject pickLatestGrade(JSONArray feed, String preferredId) {
+        if (feed == null) {
+            return null;
+        }
+        JSONObject best = null;
+        long bestSeq = Long.MIN_VALUE;
+        for (int i = 0; i < feed.length(); i++) {
+            JSONObject item = feed.optJSONObject(i);
+            if (item == null || item.optInt("itemType", -1) != 1) {
+                continue;
+            }
+            String id = item.optString("id", "");
+            if (preferredId != null && preferredId.length() > 0 && preferredId.equals(id)) {
+                return item;
+            }
+            long seq = item.optLong("orderSeq", 0L);
+            if (seq == 0L) {
+                seq = item.optLong("createdTimestamp", 0L);
+            }
+            if (best == null || seq > bestSeq) {
+                best = item;
+                bestSeq = seq;
+            }
+        }
+        return best;
+    }
+
+    private static void cacheLatestGradeFromFeed(JSONArray feed) {
+        try {
+            JSONObject latest = pickLatestGrade(feed, null);
+            if (latest != null) {
+                saveLatestGrade(latest);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void saveLatestGrade(JSONObject grade) {
+        try {
+            if (grade == null) {
+                return;
+            }
+            lastGradeCache = new JSONObject(grade.toString());
+            if (appContext == null) {
+                return;
+            }
+            java.io.File file = new java.io.File(appContext.getFilesDir(), "mkool-latest-grade.json");
+            OutputStream out = new java.io.FileOutputStream(file);
+            try {
+                out.write(grade.toString().getBytes("UTF-8"));
+            } finally {
+                out.close();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static JSONObject loadCachedLatestGrade() {
+        try {
+            if (lastGradeCache != null) {
+                return new JSONObject(lastGradeCache.toString());
+            }
+            if (appContext == null) {
+                return null;
+            }
+            java.io.File file = new java.io.File(appContext.getFilesDir(), "mkool-latest-grade.json");
+            if (!file.exists()) {
+                return null;
+            }
+            java.io.FileInputStream in = new java.io.FileInputStream(file);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            try {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+            } finally {
+                in.close();
+            }
+            JSONObject parsed = new JSONObject(out.toString("UTF-8"));
+            lastGradeCache = parsed;
+            return parsed;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     public static void prefetchWebAssets(android.content.Context context) {
@@ -941,12 +1326,16 @@ public final class NativePatch {
     }
 
     private static Object upstreamJson(String url, String method, String auth, JSONObject payload) {
+        return upstreamJson(url, method, auth, payload, 25000);
+    }
+
+    private static Object upstreamJson(String url, String method, String auth, JSONObject payload, int timeoutMs) {
         HttpURLConnection conn = null;
         BufferedReader reader = null;
         try {
             conn = (HttpURLConnection) new URL(url).openConnection(java.net.Proxy.NO_PROXY);
-            conn.setConnectTimeout(25000);
-            conn.setReadTimeout(25000);
+            conn.setConnectTimeout(timeoutMs);
+            conn.setReadTimeout(timeoutMs);
             conn.setRequestMethod(method);
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("User-Agent", "okhttp/4.12.1");
@@ -1009,6 +1398,7 @@ public final class NativePatch {
                     feedRole = roleId;
                     feedAt = now;
                     feedItems = (JSONArray) result;
+                    cacheLatestGradeFromFeed(feedItems);
                     return feedItems;
                 }
                 if (roleId != null && roleId.equals(feedRole) && feedItems != null) {
