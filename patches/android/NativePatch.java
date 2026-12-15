@@ -39,6 +39,8 @@ public final class NativePatch {
     private static String studentName = "Ученик";
     private static String studentSchool = "";
 
+    private static final Object FEED_LOCK = new Object();
+    private static final Object GRADE_LOCK = new Object();
     private static String feedRole = "";
     private static long feedAt = 0L;
     private static JSONArray feedItems;
@@ -46,6 +48,10 @@ public final class NativePatch {
     private static String semesterRole = "";
     private static long semesterAt = 0L;
     private static final Map<String, Object> semesterMap = new HashMap<String, Object>();
+
+    private static String enrichedRole = "";
+    private static long enrichedAt = 0L;
+    private static JSONArray enrichedCache;
 
     private NativePatch() {
     }
@@ -522,55 +528,85 @@ public final class NativePatch {
 
     private static JSONArray fetchFeedItems(String roleId, String auth) {
         long now = System.currentTimeMillis();
-        if (roleId != null && roleId.equals(feedRole) && feedItems != null && now - feedAt < FEED_CACHE_MS) {
-            return feedItems;
-        }
-        try {
-            JSONObject payload = new JSONObject();
-            payload.put("version", APP_VERSION);
-            Object result = upstreamJson(API_BASE + "/legacy/feed/" + roleId, "POST", auth, payload);
-            JSONArray items = result instanceof JSONArray ? (JSONArray) result : new JSONArray();
-            feedRole = roleId;
-            feedAt = now;
-            feedItems = items;
-            return items;
-        } catch (Throwable ignored) {
+        synchronized (FEED_LOCK) {
+            if (roleId != null && roleId.equals(feedRole) && feedItems != null
+                    && now - feedAt < FEED_CACHE_MS) {
+                return feedItems;
+            }
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("version", APP_VERSION);
+                Object result = upstreamJson(API_BASE + "/legacy/feed/" + roleId, "POST", auth, payload);
+                if (result instanceof JSONArray) {
+                    feedRole = roleId;
+                    feedAt = now;
+                    feedItems = (JSONArray) result;
+                    return feedItems;
+                }
+                if (roleId != null && roleId.equals(feedRole) && feedItems != null) {
+                    return feedItems;
+                }
+            } catch (Throwable ignored) {
+            }
             return new JSONArray();
         }
     }
 
     private static void loadSemesters(String roleId, String auth) {
         long now = System.currentTimeMillis();
-        if (roleId != null && roleId.equals(semesterRole) && now - semesterAt < FEED_CACHE_MS) {
-            return;
-        }
-        semesterMap.clear();
-        try {
-            Object result = upstreamJson(API_BASE + "/students/" + roleId + "/semesters", "GET", auth, null);
-            if (result instanceof JSONObject) {
-                JSONArray data = ((JSONObject) result).optJSONArray("data");
-                if (data != null) {
-                    for (int i = 0; i < data.length(); i++) {
-                        JSONObject semester = data.optJSONObject(i);
-                        if (semester == null) {
-                            continue;
-                        }
-                        String name = semester.optString("name", "");
-                        if (name.length() > 0 && semester.has("id") && !semester.isNull("id")) {
-                            semesterMap.put(name, semester.opt("id"));
+        synchronized (FEED_LOCK) {
+            if (roleId != null && roleId.equals(semesterRole) && now - semesterAt < FEED_CACHE_MS) {
+                return;
+            }
+            Map<String, Object> loaded = new HashMap<String, Object>();
+            boolean success = false;
+            try {
+                Object result = upstreamJson(API_BASE + "/students/" + roleId + "/semesters", "GET", auth, null);
+                if (result instanceof JSONObject) {
+                    success = true;
+                    JSONArray data = ((JSONObject) result).optJSONArray("data");
+                    if (data != null) {
+                        for (int i = 0; i < data.length(); i++) {
+                            JSONObject semester = data.optJSONObject(i);
+                            if (semester == null) {
+                                continue;
+                            }
+                            String name = semester.optString("name", "");
+                            if (name.length() > 0 && semester.has("id") && !semester.isNull("id")) {
+                                loaded.put(name, semester.opt("id"));
+                            }
                         }
                     }
                 }
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
+            if (success) {
+                semesterMap.clear();
+                semesterMap.putAll(loaded);
+                semesterRole = roleId;
+                semesterAt = now;
+            }
         }
-        semesterRole = roleId;
-        semesterAt = now;
     }
 
     private static JSONArray enrichGrades(String roleId, String auth) {
-        JSONArray rawItems = fetchFeedItems(roleId, auth);
-        loadSemesters(roleId, auth);
+        long now = System.currentTimeMillis();
+        synchronized (GRADE_LOCK) {
+            if (roleId != null && roleId.equals(enrichedRole) && enrichedCache != null
+                    && now - enrichedAt < FEED_CACHE_MS && enrichedAt >= feedAt) {
+                return enrichedCache;
+            }
+            JSONArray rawItems = fetchFeedItems(roleId, auth);
+            loadSemesters(roleId, auth);
+            JSONArray result = buildEnrichedGrades(rawItems);
+            enrichedRole = roleId;
+            enrichedAt = System.currentTimeMillis();
+            enrichedCache = result;
+            return result;
+        }
+    }
+
+    private static JSONArray buildEnrichedGrades(JSONArray rawItems) {
         JSONArray result = new JSONArray();
         int index = 0;
         for (int i = 0; i < rawItems.length(); i++) {

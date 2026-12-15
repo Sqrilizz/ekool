@@ -73,6 +73,9 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
     private android.view.ViewTreeObserver.OnGlobalLayoutListener layoutListener;
     private boolean refreshing = false;
     private boolean layoutRefreshPosted = false;
+    private String lastBottomTab = "";
+    private final List<Object[]> topScanCandidates = new ArrayList<Object[]>();
+    private String bottomTabScan = "";
     private TextView watchedTitleView;
     private String watchedTitleText = "";
     private android.webkit.WebView watchedWebView;
@@ -101,7 +104,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 checkWatchedState();
             } catch (Throwable ignored) {
             }
-            handler.postDelayed(this, 30L);
+            handler.postDelayed(this, 40L);
         }
     };
 
@@ -196,7 +199,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             layoutListener = new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
                 @Override
                 public void onGlobalLayout() {
-                    scheduleLayoutRefresh(16L);
+                    scheduleLayoutRefresh(70L);
                 }
             };
             decor.getViewTreeObserver().addOnGlobalLayoutListener(layoutListener);
@@ -400,9 +403,8 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         if (topTitle.length() > 0) {
             watchedWebView = null;
             watchedWebUrl = "";
-            sawTopTitle = true;
-            emptyTitleTicks = 0;
             if ("Konto".equals(topTitle)) {
+                lastBottomTab = "Konto";
                 watchedTimetableTabView = null;
                 watchedTimetableActive = false;
                 hideBanner();
@@ -410,45 +412,62 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 bannerKey = "";
                 return;
             }
+            if ("Kodu".equals(topTitle) || "Kalender".equals(topTitle)) {
+                lastBottomTab = topTitle;
+            } else if ("Kõik hinded".equals(topTitle) || "Päevik".equals(topTitle)) {
+                lastBottomTab = "Päevik";
+            }
             mode = isMainTitle(topTitle) ? 1 : 2;
         } else {
             watchedTitleView = null;
             watchedTitleText = "";
-            android.webkit.WebView web = findWebView(decor);
-            if (web != null) {
-                String url = web.getUrl();
-                if (url == null) {
-                    url = "";
-                }
-                watchedWebView = web;
-                watchedWebUrl = url;
-                if (url.contains("weekly-reports.ekool.eu")) {
-                    topTitle = "Nädalaraport";
-                    mode = 2;
-                } else if (url.contains("#/main")) {
-                    topTitle = "Vestlused";
-                    mode = 2;
+            watchedWebView = null;
+            watchedWebUrl = "";
+            watchedTimetableTabView = null;
+            watchedTimetableActive = false;
+            String activeTab = findActiveBottomTab(activity, decor);
+            if (activeTab.length() == 0) {
+                activeTab = lastBottomTab;
+            }
+            if ("Vestlused".equals(activeTab)) {
+                android.webkit.WebView web = findWebView(decor);
+                if (web != null) {
+                    String url = web.getUrl();
+                    if (url == null) {
+                        url = "";
+                    }
+                    watchedWebView = web;
+                    watchedWebUrl = url;
+                    lastBottomTab = "Vestlused";
+                    if (url.contains("weekly-reports.ekool.eu")) {
+                        topTitle = "Nädalaraport";
+                        mode = 2;
+                    } else if (url.contains("#/main")) {
+                        topTitle = "Vestlused";
+                        mode = 2;
+                    } else {
+                        topTitle = "Vestlused";
+                        mode = 1;
+                    }
                 } else {
-                    topTitle = "Vestlused";
                     mode = 1;
                 }
-                sawTopTitle = true;
-                emptyTitleTicks = 0;
-            } else if (sawTopTitle) {
-                emptyTitleTicks++;
-                if (emptyTitleTicks < 2) {
-                    return;
-                }
-                topTitle = "Vestlused";
-                mode = 2;
-            } else {
-                watchedWebView = null;
-                watchedWebUrl = "";
-                watchedTimetableTabView = null;
-                watchedTimetableActive = false;
+            } else if ("Konto".equals(activeTab)) {
                 hideBanner();
                 hideTimetableOverlay();
                 bannerKey = "";
+                return;
+            } else {
+                // A detail screen without a visible header title (e.g. grade details):
+                // keep the previous header instead of falling back to another tab.
+                hideTimetableOverlay();
+                if (bannerView == null || bannerKey.length() == 0) {
+                    hideBanner();
+                    return;
+                }
+                if (bannerView.getVisibility() != View.VISIBLE) {
+                    bannerView.setVisibility(View.VISIBLE);
+                }
                 return;
             }
         }
@@ -456,7 +475,6 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         if (title.length() == 0) {
             hideBanner();
             hideTimetableOverlay();
-            bannerKey = "";
             return;
         }
         String key = mode + "|" + title;
@@ -479,6 +497,24 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         updateTimetableOverlay(activity, decor, showTimetable);
     }
 
+    private void dispatchBack(Activity activity) {
+        try {
+            java.lang.reflect.Method getDispatcher = activity.getClass()
+                    .getMethod("getOnBackPressedDispatcher");
+            Object dispatcher = getDispatcher.invoke(activity);
+            if (dispatcher != null) {
+                java.lang.reflect.Method onBack = dispatcher.getClass().getMethod("onBackPressed");
+                onBack.invoke(dispatcher);
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            activity.onBackPressed();
+        } catch (Throwable ignored) {
+        }
+    }
+
     private boolean isMainTitle(String title) {
         return "Kodu".equals(title) || "Kalender".equals(title) || "Vestlused".equals(title)
                 || "Päevik".equals(title) || "Kõik hinded".equals(title);
@@ -488,7 +524,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         if (view == null || view == bannerView || view == button) {
             return null;
         }
-        if (view instanceof android.webkit.WebView && view.isShown()) {
+        if (view instanceof android.webkit.WebView && isEffectivelyVisible(view)) {
             return (android.webkit.WebView) view;
         }
         if (view instanceof ViewGroup) {
@@ -503,23 +539,58 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         return null;
     }
 
-    private boolean sawTopTitle;
-    private int emptyTitleTicks;
     private String topScanBest = "";
-    private int topScanY = Integer.MAX_VALUE;
-    private int topScanX = Integer.MAX_VALUE;
+
+    private boolean isEffectivelyVisible(View view) {
+        if (view == null) {
+            return false;
+        }
+        View current = view;
+        for (int depth = 0; depth < 40 && current != null; depth++) {
+            if (current.getVisibility() != View.VISIBLE) {
+                return false;
+            }
+            if (current.getAlpha() <= 0.01f) {
+                return false;
+            }
+            if (current.getScaleX() <= 0.01f || current.getScaleY() <= 0.01f) {
+                return false;
+            }
+            android.view.ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+        return view.getWidth() > 0 && view.getHeight() > 0;
+    }
 
     private String findTopTitle(Activity activity, ViewGroup decor, List<String> fallbackTexts) {
         int statusBar = statusBarHeight(activity);
         int maxTop = statusBar + dp(60);
         int maxLeft = Math.round(activity.getResources().getDisplayMetrics().widthPixels * 0.65f);
+        topScanCandidates.clear();
         topScanBest = "";
-        topScanY = Integer.MAX_VALUE;
-        topScanX = Integer.MAX_VALUE;
         topScanView = null;
         try {
             scanTopTitleView(decor, statusBar, maxTop, maxLeft);
         } catch (Throwable ignored) {
+        }
+        if (topScanCandidates.isEmpty()) {
+            return "";
+        }
+        Object[] best = null;
+        int bestY = Integer.MAX_VALUE;
+        int bestX = Integer.MAX_VALUE;
+        for (Object[] candidate : topScanCandidates) {
+            int x = (Integer) candidate[2];
+            int y = (Integer) candidate[3];
+            if (y < bestY || (y == bestY && x < bestX)) {
+                bestY = y;
+                bestX = x;
+                best = candidate;
+            }
+        }
+        if (best != null) {
+            topScanBest = (String) best[1];
+            topScanView = (TextView) best[0];
         }
         return topScanBest == null ? "" : topScanBest;
     }
@@ -528,9 +599,10 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         if (view == null || view == bannerView || view == button || view == timetableOverlay) {
             return;
         }
-        if (view instanceof TextView && view.isShown()) {
+        if (view instanceof TextView && isEffectivelyVisible(view)) {
             CharSequence cs = ((TextView) view).getText();
-            if (cs != null) {
+            float textSize = ((TextView) view).getTextSize();
+            if (cs != null && textSize >= dp(15)) {
                 String value = cs.toString().trim();
                 boolean valid = value.length() >= 2 && value.length() <= 40
                         && !value.matches("^[0-9 /.,:–\\-]+$")
@@ -542,13 +614,8 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                     view.getLocationOnScreen(loc);
                     int x = loc[0];
                     int y = loc[1];
-                    if (y >= statusBar - dp(4) && y <= maxTop && x >= 0 && x <= maxLeft) {
-                        if (y < topScanY || (y == topScanY && x < topScanX)) {
-                            topScanY = y;
-                            topScanX = x;
-                            topScanBest = value;
-                            topScanView = (TextView) view;
-                        }
+                    if (y >= statusBar + dp(10) && y <= maxTop && x >= 0 && x <= maxLeft) {
+                        topScanCandidates.add(new Object[]{view, value, x, y});
                     }
                 }
             }
@@ -557,6 +624,46 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) {
                 scanTopTitleView(group.getChildAt(i), statusBar, maxTop, maxLeft);
+            }
+        }
+    }
+
+    private boolean isBottomTabName(String value) {
+        return "Kodu".equals(value) || "Kalender".equals(value) || "Vestlused".equals(value)
+                || "Päevik".equals(value) || "Konto".equals(value);
+    }
+
+    private String findActiveBottomTab(Activity activity, ViewGroup decor) {
+        bottomTabScan = "";
+        int minY = activity.getResources().getDisplayMetrics().heightPixels - dp(120);
+        try {
+            scanBottomTabs(decor, minY);
+        } catch (Throwable ignored) {
+        }
+        return bottomTabScan == null ? "" : bottomTabScan;
+    }
+
+    private void scanBottomTabs(View view, int minY) {
+        if (view == null || view == bannerView || view == button || view == timetableOverlay) {
+            return;
+        }
+        if (view instanceof TextView && isEffectivelyVisible(view)) {
+            CharSequence cs = ((TextView) view).getText();
+            if (cs != null) {
+                String value = cs.toString().trim();
+                if (isBottomTabName(value)) {
+                    int[] loc = new int[2];
+                    view.getLocationOnScreen(loc);
+                    if (loc[1] >= minY && isViewSelected(view)) {
+                        bottomTabScan = value;
+                    }
+                }
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                scanBottomTabs(group.getChildAt(i), minY);
             }
         }
     }
@@ -712,10 +819,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             back.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    try {
-                        activity.onBackPressed();
-                    } catch (Throwable ignored) {
-                    }
+                    dispatchBack(activity);
                 }
             });
             FrameLayout.LayoutParams backParams = new FrameLayout.LayoutParams(dp(40), dp(40));
