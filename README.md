@@ -78,7 +78,9 @@ synthesised from responses the app can legitimately fetch.
     injects it into `MainApplication.smali`;
   - `scripts/rebuild_apk.sh` — rebuilds and signs the APK;
   - `scripts/extract_paths.py` — helper for bundle analysis.
-- `report/api.md` — recovered API specification.
+- `report/api.md` — full API/auth/data-model reference and rewrite blueprint.
+- `report/endpoints.json`, `report/endpoints.txt` — machine- and human-readable
+  endpoint catalogues.
 - `REPORT.md` — reverse-engineering notes.
 - `work/README.md` — build and signing notes.
 

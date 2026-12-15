@@ -76,7 +76,10 @@ vastustest, mille rakendus saab seaduslikult kätte.
     süstib selle `MainApplication.smali`-sse;
   - `scripts/rebuild_apk.sh` — ehitab APK uuesti ja allkirjastab;
   - `scripts/extract_paths.py` — abiskript bundle'i analüüsiks.
-- `report/api.md` — taastatud API spetsifikatsioon.
+- `report/api.md` — täielik API/autentimise/andmemudelite kirjeldus ja
+  ümiskirjutamise plaan.
+- `report/endpoints.json`, `report/endpoints.txt` — masinloetav ja loetav
+  otspunktide kataloog.
 - `REPORT.md` — pöördprojekteerimise märkmed.
 - `work/README.md` — ehituse ja allkirjastamise märkmed.
 

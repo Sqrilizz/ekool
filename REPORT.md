@@ -190,7 +190,43 @@ absences, timetable and weekly-report responses from real app data
 `patches/patchctl.sh` manages mitmdump, `adb reverse` and the device proxy.
 
 ### 8.5. Next steps
-1. Capture the messenger WebSocket protocol and add messages to the client.
-2. Add notifications and file uploads to `client/`.
-3. For a side-by-side fork APK, change `applicationId`/label/signature and
+1. Add messages, notifications and file uploads to `client/` (WebSocket protocol
+   is now documented; messaging chat UI is a WebView app).
+2. For a side-by-side fork APK, change `applicationId`/label/signature and
    verify the OAuth deep link and split compatibility.
+
+## 9. API inventory and rewrite preparation (2026-12-15)
+
+Complete reference for a clean rewrite lives in:
+
+- `report/api.md` — hosts/constants, OAuth PKCE + refresh, storage keys,
+  request envelopes/checksum, verified response models, all 44 DataApi methods,
+  reactions, messaging REST/WebSocket, WebViews and a rewrite blueprint.
+- `report/endpoints.json` — machine-readable endpoint catalogue.
+- `report/endpoints.txt` — human-readable canonical endpoint list.
+- `scripts/extract_api.py` — re-extracts DataApi keys/paths from `decompile/bundle.hasm`.
+
+Live read-only verification completed on the real account:
+- `POST /legacy/person` returns the full role list and client-side
+  `mKoolActivated`/`premium` flags.
+- Feed returns `itemType` 1 (grades), 5 (notices), 6 (absence notes),
+  12 (weekly report promo), 14 (school event), 20 (feed ad metadata).
+- `GET /user/me`, `/user/profile`, `/user/push-settings`,
+  `/students/{id}/semesters`, `/schools/{id}/events`, event detail,
+  `/mobile-payments/products?device=android`, todolist and lessons return
+  their live models.
+- `gradesheet`/`absences90Days`/`grades` return `467`, analytics returns `402`,
+  consents for a minor account return `403 not-18`.
+- Messaging REST `GET https://messaging-api.ekool.eu/api/v2/users/me/unread`
+  works with `Authorization-2: Bearer <token>`; WebSocket
+  `wss://wsm.ekool.eu/mkool` accepts
+  `{"api":"register","user_id":...,"access_token2":"Bearer ..."}` → `["OK"]`,
+  and `{"api":"ping"}` → `["pong"]`.
+- Messaging WebView URL pattern:
+  `https://messaging.ekool.eu/#/?token2={access_token}&locale={lang}`.
+
+Native `PatchOverlay` now installs an in-APK OkHttp factory interceptor
+(`NativePatch.java`) with an embedded Untis parser (`TimetableNative.java`), so
+premium flags, journal grades, absences and timetable synthesis work without a
+proxy; the weekly-report analogue and ad-host blocking remain in the optional
+mitmproxy layer for now.

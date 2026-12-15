@@ -1,98 +1,87 @@
-/# -> [208921]
-/#/?token2= -> [1229094]
-/* -> [1005692, 1194481]
-/. -> [1048245]
-/.. -> [1048239]
-// -> [208807, 1043975, 1044393, 1297804, 1304883, 1304888]
-/21775744923/example/app-open -> [1089326]
-/21775744923/example/fixed-size-banner -> [1089326]
-/21775744923/example/interstitial -> [1089326]
-/21775744923/example/native -> [1089326]
-/21775744923/example/native-video -> [1089326]
-/21775744923/example/rewarded -> [1089326]
-/21775744923/example/rewarded-interstitial -> [1089326]
-/309998334/mkool_feed_1_2 -> [1112196]
-/309998334/mkool_feed_2_2 -> [1112198]
-/6499/example/banner -> [1112194]
-/> -> [591689, 592748, 604944, 1024929, 1031509]
-/?standalone=true&token= -> [1154193]
-/ReactNativeBlobUtil-blobs/ -> [1201898]
-/absenceNoticeSend -> [766914]
-/absences90Days/ -> [766795]
-/activity -> [767676]
-/addNewPersonalTask -> [766151]
-/api/surveys/?token= -> [850698]
-/api/v2/users/me/unread -> [1234211]
-/attachments/ -> [1230365]
-/batch/ -> [852045]
-/callback?code= -> [1257850]
-/class/ -> [766525]
-/classes/ -> [1190038, 1190136, 1190198]
-/config -> [849354]
-/consents/ -> [767969]
-/consents?school_id= -> [767894]
-/consolidated/ -> [766402]
-/container -> [677564]
-/details -> [766529]
-/disable-advertisements -> [767280]
-/ekool-files/ -> [987901]
-/en_US/ -> [1250294]
-/et_EE/ -> [1250297]
-/events/ -> [759241, 767347, 767411, 767484]
-/events?filter=published&limit= -> [767555]
-/family -> [767075]
-/feed/ -> [765110]
-/feeditem/ -> [765173]
-/flags/?v=2 -> [849529]
-/g; -> [2608, 2868, 599538, 599581]
-/grade/ -> [766527]
-/grades/ -> [766465]
-/gradesheet/ -> [766330, 766401]
-/hot -> [213519]
-/hot?bundleEntry= -> [213540]
-/i/v1/ -> [852887, 852898]
-/input -> [677607]
-/legacy -> [804065]
-/lessonEventByAbsence/ -> [766858]
-/lessons/ -> [765416]
-/logout -> [767228]
-/message -> [1320337]
-/mobile -> [1257812]
-/mobile-payments/products?device= -> [767021]
-/mobile-payments/validate -> [767126]
-/mobile?school_id= -> [767970]
-/notifications -> [1250753, 1259001]
-/oauth/authorize? -> [1257777]
-/oauth/token -> [782441, 794477, 1258134]
-/paginated/lessons/ -> [765492]
-/paginated/timetable/ -> [765717]
-/paginated/todolist/ -> [765339]
-/person -> [765000]
-/premiumPackages -> [766965]
-/push -> [765053, 767177]
-/reactions -> [1190141]
-/reactions/ -> [1190203]
-/reactions? -> [1190041]
-/registered-users/ -> [767412, 767485]
-/removeAttachment/ -> [766093]
-/removePersonalTask/ -> [766269]
-/ru_RU/ -> [1250300]
-/saveStudentComments/ -> [765967]
-/schools/ -> [767346, 767410, 767483, 767554]
-/security -> [1250633]
-/semesters -> [766719]
-/students/ -> [766718]
-/terms -> [1259007, 1259040]
-/terms/ekool_family_premium_ -> [1262085]
-/terms/mkool_new_ -> [1257030]
-/timetable/ -> [765567]
-/todoChange/ -> [765842]
-/todoRolePersonEkoolFile/ -> [766028]
-/todolist/ -> [765263]
-/todoroleperson -> [765910]
-/updatePersonalTask/ -> [766208]
-/user/ -> [766523]
-/user/me?platform=mob -> [767624]
-/user/profile -> [767737]
-/user/push-settings -> [767785, 767835]
-/users/ -> [767893, 767968, 1190036, 1190134, 1190196]
+# Canonical eKool 7.6.8 API endpoint list (see report/api.md and report/endpoints.json)
+# Base URLs:
+#   legacy : https://api-v2.ekool.eu/legacy
+#   api    : https://api-v2.ekool.eu
+#   auth   : https://login.ekool.eu
+#   analytics : https://analytics.ekool.eu
+#   reactions : https://api.ekool.eu/v1
+#   messaging-api : https://messaging-api.ekool.eu
+#   messaging-ws  : wss://wsm.ekool.eu/mkool
+
+POST   legacy  /person
+POST   legacy  /push
+POST   legacy  /logout
+POST   legacy  /activity
+POST   legacy  /disable-advertisements
+POST   legacy  /absenceNoticeSend
+POST   legacy  /premiumPackages
+POST   legacy  /family
+POST   legacy  /mobile-payments/validate
+
+# feed / homework / lessons / timetable
+POST   legacy  /feed/{studentId}
+POST   legacy  /feeditem/{studentId}/{itemId}
+POST   legacy  /todolist/{studentId}/{start}/{end}
+POST   legacy  /paginated/todolist/{studentId}
+POST   legacy  /todoChange/{studentId}/{todoId}
+POST   legacy  /todoroleperson
+POST   legacy  /addNewPersonalTask
+POST   legacy  /updatePersonalTask/{id}
+POST   legacy  /removePersonalTask/{id}
+POST   legacy  /saveStudentComments/{...}
+POST   legacy  /todoRolePersonEkoolFile/{...}
+POST   legacy  /removeAttachment/{...}/{...}
+POST   legacy  /lessons/{studentId}/{start}/{end}
+POST   legacy  /paginated/lessons/{studentId}
+POST   legacy  /timetable/{studentId}/{start}/{end}
+POST   legacy  /paginated/timetable/{studentId}
+
+# grades / absences / analytics
+POST   legacy  /gradesheet/{studentId}
+POST   legacy  /gradesheet/{studentId}/consolidated/{journalId}
+POST   legacy  /grades/{studentId}/{gradeId}
+POST   legacy  /absences90Days/{studentId}
+POST   legacy  /lessonEventByAbsence/{studentId}/{absenceId}
+GET    analytics /user/{personId}/class/{studentId}/grade/{gradeId}/details
+
+# user / profile / push settings
+GET    api     /user/me?platform=mob&context_role_id={roleId}
+GET    api     /user/profile
+GET    api     /user/push-settings
+POST   api     /user/push-settings
+GET    api     /students/{studentId}/semesters
+
+# events / consents
+GET    api     /schools/{schoolId}/events?filter=published&limit={n}
+GET    api     /schools/{schoolId}/events/{eventId}
+POST   api     /schools/{schoolId}/events/{eventId}/registered-users/{userId}
+DELETE api     /schools/{schoolId}/events/{eventId}/registered-users/{userId}
+GET    api     /users/{personId}/consents?school_id={schoolId}
+POST   api     /users/{personId}/consents/{consentId}/mobile?school_id={schoolId}
+
+# payments / products
+GET    api     /mobile-payments/products?device=android
+
+# auth
+GET    auth    /oauth/authorize?client_id=...&redirect_uri=ekool://auth&code_challenge=...&response_type=code&scope=mkool-api&code_challenge_method=S256&state=123#/{lang2}/mobile
+POST   auth    /oauth/token
+GET    auth    /callback?code={code}
+
+# messaging
+GET    messaging-api /api/v2/users/me/unread          (Authorization-2: Bearer ...)
+WS     messaging-ws  wss://wsm.ekool.eu/mkool          (register + ping; actions newMessage/messageRead/readAll)
+WEB    messaging-web https://messaging.ekool.eu/#/?token2={access_token}&locale={lang}
+
+# reactions
+GET    reactions /users/{userId}/classes/{classId}/{lessons|tasks}/reactions?filter_groups[..][.._ids][]=..&page=..
+POST   reactions /users/{userId}/classes/{classId}/{lessons|tasks}/{targetId}/reactions
+DELETE reactions /users/{userId}/classes/{classId}/{lessons|tasks}/{targetId}/reactions/{reactionId}
+
+# external / web
+WEB    weekly-reports  https://weekly-reports.ekool.eu/weekly-report*
+WEB    course-choices  https://individual-choices.ekool.eu?standalone=true&token=...&lang=...&context_role_id=...
+WEB    course-choices-new https://school.ekool.eu/course-choices
+WEB    profile         https://profile.ekool.eu
+WEB    profile-new     https://web.ekool.eu/main/profile
+WEB    contact         https://contact.ekool.eu
+IMG    files           https://files.ekool.eu
