@@ -73,6 +73,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
     private android.view.ViewTreeObserver.OnGlobalLayoutListener layoutListener;
     private boolean refreshing = false;
     private boolean layoutRefreshPosted = false;
+    private long suppressLayoutUntil = 0L;
     private String lastBottomTab = "";
     private final List<Object[]> topScanCandidates = new ArrayList<Object[]>();
     private String bottomTabScan = "";
@@ -199,6 +200,9 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             layoutListener = new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
                 @Override
                 public void onGlobalLayout() {
+                    if (android.os.SystemClock.uptimeMillis() < suppressLayoutUntil) {
+                        return;
+                    }
                     scheduleLayoutRefresh(70L);
                 }
             };
@@ -367,6 +371,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             refreshInternal();
         } finally {
             refreshing = false;
+            suppressLayoutUntil = android.os.SystemClock.uptimeMillis() + 100L;
         }
     }
 
@@ -570,7 +575,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         topScanBest = "";
         topScanView = null;
         try {
-            scanTopTitleView(decor, statusBar, maxTop, maxLeft);
+            scanTopTitleView(decor, 0, 0, statusBar, maxTop, maxLeft);
         } catch (Throwable ignored) {
         }
         if (topScanCandidates.isEmpty()) {
@@ -595,8 +600,18 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         return topScanBest == null ? "" : topScanBest;
     }
 
-    private void scanTopTitleView(View view, int statusBar, int maxTop, int maxLeft) {
+    private void scanTopTitleView(View view, int baseX, int baseY, int statusBar, int maxTop, int maxLeft) {
         if (view == null || view == bannerView || view == button || view == timetableOverlay) {
+            return;
+        }
+        int width = view.getWidth();
+        int height = view.getHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        int x = baseX + view.getLeft() + Math.round(view.getTranslationX());
+        int y = baseY + view.getTop() + Math.round(view.getTranslationY());
+        if (y > maxTop || y + height < statusBar) {
             return;
         }
         if (view instanceof TextView && isEffectivelyVisible(view)) {
@@ -609,21 +624,17 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                         && !GRADE_LABELS.contains(value)
                         && !value.startsWith("Vaata")
                         && !"M".equals(value);
-                if (valid) {
-                    int[] loc = new int[2];
-                    view.getLocationOnScreen(loc);
-                    int x = loc[0];
-                    int y = loc[1];
-                    if (y >= statusBar + dp(10) && y <= maxTop && x >= 0 && x <= maxLeft) {
-                        topScanCandidates.add(new Object[]{view, value, x, y});
-                    }
+                if (valid && y >= statusBar + dp(10) && y <= maxTop && x >= 0 && x <= maxLeft) {
+                    topScanCandidates.add(new Object[]{view, value, x, y});
                 }
             }
         }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
+            int childBaseX = x - group.getScrollX();
+            int childBaseY = y - group.getScrollY();
             for (int i = 0; i < group.getChildCount(); i++) {
-                scanTopTitleView(group.getChildAt(i), statusBar, maxTop, maxLeft);
+                scanTopTitleView(group.getChildAt(i), childBaseX, childBaseY, statusBar, maxTop, maxLeft);
             }
         }
     }
@@ -637,33 +648,41 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         bottomTabScan = "";
         int minY = activity.getResources().getDisplayMetrics().heightPixels - dp(120);
         try {
-            scanBottomTabs(decor, minY);
+            scanBottomTabs(decor, 0, 0, minY);
         } catch (Throwable ignored) {
         }
         return bottomTabScan == null ? "" : bottomTabScan;
     }
 
-    private void scanBottomTabs(View view, int minY) {
+    private void scanBottomTabs(View view, int baseX, int baseY, int minY) {
         if (view == null || view == bannerView || view == button || view == timetableOverlay) {
+            return;
+        }
+        int width = view.getWidth();
+        int height = view.getHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        int x = baseX + view.getLeft() + Math.round(view.getTranslationX());
+        int y = baseY + view.getTop() + Math.round(view.getTranslationY());
+        if (y + height < minY) {
             return;
         }
         if (view instanceof TextView && isEffectivelyVisible(view)) {
             CharSequence cs = ((TextView) view).getText();
             if (cs != null) {
                 String value = cs.toString().trim();
-                if (isBottomTabName(value)) {
-                    int[] loc = new int[2];
-                    view.getLocationOnScreen(loc);
-                    if (loc[1] >= minY && isViewSelected(view)) {
-                        bottomTabScan = value;
-                    }
+                if (isBottomTabName(value) && y >= minY && isViewSelected(view)) {
+                    bottomTabScan = value;
                 }
             }
         }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
+            int childBaseX = x - group.getScrollX();
+            int childBaseY = y - group.getScrollY();
             for (int i = 0; i < group.getChildCount(); i++) {
-                scanBottomTabs(group.getChildAt(i), minY);
+                scanBottomTabs(group.getChildAt(i), childBaseX, childBaseY, minY);
             }
         }
     }
@@ -672,7 +691,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         if (view == null || out.size() >= limit) {
             return;
         }
-        if (view == button || view == bannerView) {
+        if (view == button || view == bannerView || view == timetableOverlay) {
             return;
         }
         if (view instanceof TextView) {
@@ -927,7 +946,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         scannedTimetableTab = null;
         scannedTimetableActive = false;
         try {
-            scanTimetableTab(decor, statusBar, statusBar + dp(120));
+            scanTimetableTab(decor, 0, 0, statusBar, statusBar + dp(120));
         } catch (Throwable ignored) {
         }
         return scannedTimetableActive;
@@ -941,30 +960,38 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         return Color.blue(color) > 150 && Color.blue(color) - Color.red(color) > 50;
     }
 
-    private void scanTimetableTab(View view, int minY, int maxY) {
+    private void scanTimetableTab(View view, int baseX, int baseY, int minY, int maxY) {
         if (view == null || view == bannerView || view == button || view == timetableOverlay) {
             return;
         }
-        if (view instanceof TextView && view.isShown()) {
+        int width = view.getWidth();
+        int height = view.getHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        int x = baseX + view.getLeft() + Math.round(view.getTranslationX());
+        int y = baseY + view.getTop() + Math.round(view.getTranslationY());
+        if (y > maxY || y + height < minY) {
+            return;
+        }
+        if (view instanceof TextView && isEffectivelyVisible(view)) {
             CharSequence cs = ((TextView) view).getText();
-            if (cs != null && "Tunniplaan".equals(cs.toString().trim())) {
-                int[] loc = new int[2];
-                view.getLocationOnScreen(loc);
-                if (loc[1] >= minY && loc[1] <= maxY) {
-                    TextView textView = (TextView) view;
-                    if (scannedTimetableTab == null) {
-                        scannedTimetableTab = textView;
-                    }
-                    if (isTabTextViewActive(textView)) {
-                        scannedTimetableActive = true;
-                    }
+            if (cs != null && "Tunniplaan".equals(cs.toString().trim()) && y >= minY && y <= maxY) {
+                TextView textView = (TextView) view;
+                if (scannedTimetableTab == null) {
+                    scannedTimetableTab = textView;
+                }
+                if (isTabTextViewActive(textView)) {
+                    scannedTimetableActive = true;
                 }
             }
         }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
+            int childBaseX = x - group.getScrollX();
+            int childBaseY = y - group.getScrollY();
             for (int i = 0; i < group.getChildCount(); i++) {
-                scanTimetableTab(group.getChildAt(i), minY, maxY);
+                scanTimetableTab(group.getChildAt(i), childBaseX, childBaseY, minY, maxY);
             }
         }
     }
