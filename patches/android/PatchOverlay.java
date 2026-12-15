@@ -50,6 +50,10 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             "Eksamihinne", "Aastahinne", "Aastaeksami hinne", "Kooliastme hinne",
             "Оценка за задание", "Контрольная работа", "Оценка за урок", "Оценка за триместр"
     ));
+    private static final Set<String> SUMMARY_GRADE_LABELS = new HashSet<String>(Arrays.asList(
+            "Perioodihinne", "Eksamihinne", "Aastahinne", "Aastaeksami hinne", "Kooliastme hinne",
+            "Оценка за триместр", "Экзамен", "Годовая", "Экзамен за триместр", "Годовая оценка"
+    ));
     private static final int[] TARGET_ORDER = {5, 4, 3, 2};
     private static final String TIMETABLE_URL = "https://laagna.tln.edu.ee/oppetoo/tunniplaan/";
     private static final String TIMETABLE_CLASS = "9B";
@@ -734,12 +738,28 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
 
     private String extractGrades(List<String> texts) {
         StringBuilder sb = new StringBuilder();
+        boolean skipNextGrade = false;
         for (String text : texts) {
-            if (text.length() == 1 && text.charAt(0) >= '1' && text.charAt(0) <= '5') {
+            if (text == null) {
+                continue;
+            }
+            String value = text.trim();
+            if (SUMMARY_GRADE_LABELS.contains(value)) {
+                skipNextGrade = true;
+                continue;
+            }
+            if (GRADE_LABELS.contains(value)) {
+                continue;
+            }
+            if (value.length() == 1 && value.charAt(0) >= '1' && value.charAt(0) <= '5') {
+                if (skipNextGrade) {
+                    skipNextGrade = false;
+                    continue;
+                }
                 if (sb.length() > 0) {
                     sb.append(',');
                 }
-                sb.append(text);
+                sb.append(value);
             }
         }
         return sb.toString();
@@ -1968,7 +1988,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         final CalcUi ui = new CalcUi();
         for (int qi = 0; qi < gradeValues.length; qi++) {
             final int gradeValue = gradeValues[qi];
-            TextView b = mediumText(activity, String.valueOf(value), 16f, primaryText);
+            TextView b = mediumText(activity, String.valueOf(gradeValue), 16f, primaryText);
             b.setGravity(Gravity.CENTER);
             b.setBackground(rounded(surface, hairline, 10));
             b.setClickable(true);
