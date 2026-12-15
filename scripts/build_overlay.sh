@@ -22,10 +22,11 @@ java -cp "$CP" com.android.tools.smali.baksmali.Main d -o "$OUT_DIR/smali" "$OUT
 
 TARGET_DIR="$DECODED/smali_classes3/eu/ekool/app"
 mkdir -p "$TARGET_DIR"
-rm -f "$TARGET_DIR"/PatchOverlay*.smali "$TARGET_DIR"/NativePatch*.smali "$TARGET_DIR"/TimetableNative*.smali
+rm -f "$TARGET_DIR"/PatchOverlay*.smali "$TARGET_DIR"/NativePatch*.smali "$TARGET_DIR"/TimetableNative*.smali "$TARGET_DIR"/WeeklyReportNative*.smali
 cp "$OUT_DIR"/smali/eu/ekool/app/PatchOverlay*.smali "$TARGET_DIR/"
 cp "$OUT_DIR"/smali/eu/ekool/app/NativePatch*.smali "$TARGET_DIR/"
 cp "$OUT_DIR"/smali/eu/ekool/app/TimetableNative*.smali "$TARGET_DIR/"
+cp "$OUT_DIR"/smali/eu/ekool/app/WeeklyReportNative*.smali "$TARGET_DIR/"
 
 python3 - "$DECODED/smali_classes3/eu/ekool/app/MainApplication.smali" <<'PY'
 from pathlib import Path
@@ -45,4 +46,31 @@ else:
     print("MainApplication.smali already patched")
 PY
 
+python3 - "$DECODED/smali_classes3/com/reactnativecommunity/webview/RNCWebViewClient.smali" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+text = path.read_text()
+if "interceptWebRequest" in text:
+    print("RNCWebViewClient.smali already patched")
+else:
+    methods = """
+
+.method public shouldInterceptRequest(Landroid/webkit/WebView;Landroid/webkit/WebResourceRequest;)Landroid/webkit/WebResourceResponse;
+    .locals 2
+    invoke-static {p1, p2}, Leu/ekool/app/NativePatch;->interceptWebRequest(Landroid/webkit/WebView;Landroid/webkit/WebResourceRequest;)Landroid/webkit/WebResourceResponse;
+    move-result-object v0
+    return-object v0
+.end method
+
+.method public shouldInterceptRequest(Landroid/webkit/WebView;Ljava/lang/String;)Landroid/webkit/WebResourceResponse;
+    .locals 2
+    invoke-static {p1, p2}, Leu/ekool/app/NativePatch;->interceptWebRequest(Landroid/webkit/WebView;Ljava/lang/String;)Landroid/webkit/WebResourceResponse;
+    move-result-object v0
+    return-object v0
+.end method
+"""
+    path.write_text(text.rstrip() + methods)
+    print("patched RNCWebViewClient.smali")
+PY
 echo "native patch smali installed into $TARGET_DIR"

@@ -35,6 +35,9 @@ public final class NativePatch {
 
     private static String authHeader = "";
     private static String timetableUrl = DEFAULT_TIMETABLE_URL;
+    private static String roleStudentId = "";
+    private static String studentName = "Ученик";
+    private static String studentSchool = "";
 
     private static String feedRole = "";
     private static long feedAt = 0L;
@@ -64,7 +67,6 @@ public final class NativePatch {
                     });
             Method setter = provider.getMethod("setOkHttpClientFactory", factoryIface);
             setter.invoke(null, factory);
-            android.util.Log.e("MkoolNative", "OkHttp factory installed");
         } catch (Throwable error) {
             android.util.Log.e("MkoolNative", "install failed", error);
         }
@@ -107,6 +109,98 @@ public final class NativePatch {
         return TimetableNative.fetchData(timetableUrl, TIMETABLE_CLASS);
     }
 
+    static String reportStudentId() {
+        return roleStudentId;
+    }
+
+    static String reportStudentName() {
+        return studentName;
+    }
+
+    static String reportStudentSchool() {
+        return studentSchool;
+    }
+
+    static JSONArray reportFeed() {
+        return fetchFeedItems(roleStudentId, authHeader);
+    }
+
+    static JSONObject reportTimetable() {
+        return TimetableNative.fetchData(timetableUrl, TIMETABLE_CLASS);
+    }
+
+    static JSONArray reportTasks(String startDate, String endDate) {
+        try {
+            JSONObject req = new JSONObject();
+            req.put("version", APP_VERSION);
+            String role = roleStudentId;
+            if (role.length() == 0) {
+                return new JSONArray();
+            }
+            Object result = upstreamJson(API_BASE + "/legacy/todolist/" + role + "/"
+                    + startDate + "/" + endDate, "POST", authHeader, req);
+            if (result instanceof JSONObject) {
+                JSONArray list = ((JSONObject) result).optJSONArray("eventList");
+                if (list != null) {
+                    return list;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return new JSONArray();
+    }
+
+    public static android.webkit.WebResourceResponse interceptWebRequest(
+            android.webkit.WebView view, android.webkit.WebResourceRequest request) {
+        try {
+            if (request == null || request.getUrl() == null) {
+                return null;
+            }
+            return interceptWebUrl(request.getUrl().toString());
+        } catch (Throwable error) {
+            android.util.Log.e("MkoolNative", "web intercept failed", error);
+            return null;
+        }
+    }
+
+    public static android.webkit.WebResourceResponse interceptWebRequest(
+            android.webkit.WebView view, String url) {
+        try {
+            return interceptWebUrl(url);
+        } catch (Throwable error) {
+            android.util.Log.e("MkoolNative", "web intercept failed", error);
+            return null;
+        }
+    }
+
+    private static android.webkit.WebResourceResponse interceptWebUrl(String url) {
+        if (url == null || url.length() == 0) {
+            return null;
+        }
+        android.net.Uri uri = android.net.Uri.parse(url);
+        String host = uri.getHost();
+        if (host == null) {
+            return null;
+        }
+        host = host.toLowerCase();
+        if (!host.equals("weekly-reports.ekool.eu") && !host.endsWith(".weekly-reports.ekool.eu")) {
+            return null;
+        }
+        String html = WeeklyReportNative.buildHtml(uri.getPath());
+        byte[] bytes;
+        try {
+            bytes = html.getBytes("UTF-8");
+        } catch (Throwable ignored) {
+            bytes = html.getBytes();
+        }
+        Map<String, String> headers = new HashMap<String, String>();
+        headers.put("Cache-Control", "no-store");
+        headers.put("Access-Control-Allow-Origin", "*");
+        return new android.webkit.WebResourceResponse(
+                "text/html", "utf-8", 200, "OK", headers,
+                new java.io.ByteArrayInputStream(bytes));
+    }
+
     private static Object interceptChain(Object chain) throws Throwable {
         Class<?> requestClass = Class.forName("L7.O");
         Object request = getField(chain, "e");
@@ -132,8 +226,12 @@ public final class NativePatch {
         if ("api-v2.ekool.eu".equals(host) && auth != null && auth.length() > 0) {
             authHeader = auth;
         }
-        if ("api-v2.ekool.eu".equals(host)) {
-            android.util.Log.e("MkoolNative", "api " + method + " " + path);
+        if (roleStudentId.length() == 0 && path != null) {
+            Matcher studentMatcher = Pattern.compile(
+                    "^/legacy/(?:feed|gradesheet|absences90Days|timetable|lessons|todolist)/(\\d+)").matcher(path);
+            if (studentMatcher.find()) {
+                roleStudentId = studentMatcher.group(1);
+            }
         }
         Object response = call(chain, "b", new Class<?>[]{requestClass}, request);
         if (!"api-v2.ekool.eu".equals(host) || !"POST".equals(method)) {
@@ -145,7 +243,6 @@ public final class NativePatch {
                 String body = readBody(response);
                 JSONObject payload = new JSONObject(body);
                 int changed = patchPerson(payload);
-                android.util.Log.e("MkoolNative", "person patched changed=" + changed);
                 if (changed > 0) {
                     return buildResponse(response, payload.toString(), 200, "OK",
                             "application/json; charset=utf-8");
@@ -296,6 +393,25 @@ public final class NativePatch {
                     JSONObject role = roles.optJSONObject(i);
                     if (role == null) {
                         continue;
+                    }
+                    String sid = role.optString("studentId", "");
+                    if (sid.length() > 0) {
+                        boolean matches = roleStudentId.length() == 0 || roleStudentId.equals(sid);
+                        if (roleStudentId.length() == 0) {
+                            roleStudentId = sid;
+                        }
+                        if (matches) {
+                            String first = role.optString("firstName", "");
+                            String last = role.optString("lastName", "");
+                            String full = (first + " " + last).trim();
+                            if (full.length() > 0) {
+                                studentName = full;
+                            }
+                            String school = role.optString("schoolName", "");
+                            if (school.length() > 0) {
+                                studentSchool = school;
+                            }
+                        }
                     }
                     if (!role.optBoolean("mKoolActivated", false)) {
                         try {

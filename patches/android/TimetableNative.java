@@ -647,16 +647,10 @@ public final class TimetableNative {
             }
         }
 
-        String className = "";
-        String curator = "";
-        lastClassText = "";
-        collectClassNames(root, "6", true);
-        className = lastClassText;
-        lastClassText = "";
-        collectClassNames(root, "4", true);
-        curator = lastClassText;
-        String allText = normalize(textContent(root));
-        Matcher updatedMatcher = Pattern.compile("\\b\\d{2}\\.\\d{2}\\.\\d{4}\\s+\\d{2}:\\d{2}\\b").matcher(allText);
+        String className = normalize(findFontTextBySize(root, "6"));
+        String curator = normalize(findFontTextBySize(root, "4"));
+        Matcher updatedMatcher = Pattern.compile(
+                "\\b\\d{2}\\.\\d{2}\\.\\d{4}\\s+\\d{2}:\\d{2}\\b").matcher(html);
         String updatedAt = updatedMatcher.find() ? updatedMatcher.group(0) : null;
 
         JSONObject result = new JSONObject();
@@ -673,20 +667,22 @@ public final class TimetableNative {
         return result;
     }
 
-    private static String lastClassText = "";
-
-    private static void collectClassNames(Node node, String size, boolean primary) {
+    private static String findFontTextBySize(Node node, String size) {
         if (node == null) {
-            return;
+            return "";
         }
         if ("font".equals(node.tag) && size.equals(node.attrs.get("size"))) {
             String text = normalize(textContent(node));
             if (text.length() > 0) {
-                lastClassText = text;
+                return text;
             }
         }
         for (Node child : node.children) {
-            collectClassNames(child, size, primary);
+            String found = findFontTextBySize(child, size);
+            if (found.length() > 0) {
+                return found;
+            }
         }
+        return "";
     }
 }

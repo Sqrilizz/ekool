@@ -45,13 +45,16 @@ mitmdump log: `/tmp/opencode/mkool-patches-mitm.log`.
 
 ## Native layer in the APK
 
-`patches/android/PatchOverlay.java`, `NativePatch.java` and
-`TimetableNative.java` are compiled to smali by `scripts/build_overlay.sh`
-and loaded from `MainApplication.onCreate`. `NativePatch` registers an
-OkHttp factory/interceptor via reflection, so premium flags, Päevik grades,
-Puudumised and the Untis timetable work inside the APK without mitmproxy,
-`adb reverse` or the local Node server. The mitmproxy addon remains for the
-weekly-report analogue and ad-host blocking.
+`patches/android/PatchOverlay.java`, `NativePatch.java`,
+`TimetableNative.java` and `WeeklyReportNative.java` are compiled to smali
+by `scripts/build_overlay.sh` and loaded from `MainApplication.onCreate`.
+`NativePatch` registers an OkHttp factory/interceptor via reflection, so
+premium flags, Päevik grades, Puudumised, the Untis timetable and the
+weekly-report analogue work inside the APK without mitmproxy, `adb reverse`
+or the local Node server. `scripts/build_overlay.sh` also injects
+`shouldInterceptRequest` into `RNCWebViewClient` to serve the dark weekly
+report from `WeeklyReportNative`. The mitmproxy addon remains as an optional
+layer for ad-host blocking and development/fallback.
 
 `PatchOverlay` itself is injected into `MainApplication.onCreate`.
 It provides:

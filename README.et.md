@@ -32,7 +32,8 @@ vastustest, mille rakendus saab seaduslikult kätte.
   `Kalender → Tunniplaan` kuvab tunnid natiivselt ilma kooli saidita.
 - **Nädalaraport**: valge `weekly-reports.ekool.eu` asemel kuvatakse
   valitud nädala jaoks oma tume raport (hinded, kodutööd, tunniplaan,
-  sündmused).
+  sündmused). See püütakse kinni APK WebView'is, seega töötab ka ilma
+  puhverserverita.
 - **Täiustatud natiivne Tunniplaan**: oma OLED-tunniplaanikiht nädalariba,
   valitavate päevapillide, ainete täisnimede, ühendatud paaristundide,
   paralleelrühmade, õpetaja/klassi siltide, "praegu/järgmine" oleku ja
@@ -47,11 +48,11 @@ vastustest, mille rakendus saab seaduslikult kätte.
 - **Sisseehitatud natiivsed API-paigad (ilma puhverserverita)**: APK-sisene
   OkHttp-vahelüli muudab `/legacy/person` (premium/rollilipud), sünteesib
   `gradesheet`/`grades` päris lindist, `absences90Days`/puudumiste detailid
-  lindi märgetest ja `timetable` otse kooli Untise lehelt. Päevik,
-  Puudumised ja Tunniplaan töötavad igas võrgus ilma MITM-i, USB ja arvutita.
-- **Premium-lipud ja reklaamide blokeerimine** kohaliku MITM-puhverserveri
-  kaudu (`patches/addon.py`) kui allesjäänud valikuline kiht
-  (nädalaraporti analoog ja reklaamihostide blokeerimine).
+  lindi märgetest, `timetable` otse kooli Untise lehelt ja nädalaraporti
+  WebView lehe. Päevik, Puudumised, Tunniplaan ja Nädalaraport töötavad
+  igas võrgus ilma MITM-i, USB ja arvutita.
+- **Premium-lipud** on natiivselt paigatud; reklaamihostide blokeerimine
+  jääb valikuliseks kohalikuks MITM-kihiks (`patches/addon.py`).
 - **mKool Lite** (`client/`): sõltuvusteta kohalik veebiklient OAuth PKCE,
   lindipõhise päeviku ja arhiiviga, kalkulaator, Untise tunniplaan ja
   API-konsool.

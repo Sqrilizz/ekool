@@ -33,7 +33,8 @@ synthesised from responses the app can legitimately fetch.
   `Kalender → Tunniplaan` lists lessons natively without the school site.
 - **Nädalaraport (weekly report)**: instead of the white
   `weekly-reports.ekool.eu` placeholder, a custom dark report is rendered
-  for the selected week (grades, homework, timetable, events).
+  for the selected week (grades, homework, timetable, events). Intercepted
+  natively in the APK WebView, so it works without a proxy too.
 - **Improved native Tunniplaan**: a custom OLED timetable layer with a week
   strip, selectable day pills, full subject names, merged double lessons,
   parallel groups, teacher/room chips, "now/next" lesson status and manual
@@ -48,12 +49,11 @@ synthesised from responses the app can legitimately fetch.
 - **Built-in native API patches (no proxy needed)**: an in-APK OkHttp
   interceptor patches `/legacy/person` (premium/role flags), synthesises
   `gradesheet`/`grades` from the real feed, `absences90Days`/absence
-  details from feed notes and `timetable` directly from the school's
-  Untis page. Päevik, Puudumised and Tunniplaan work on any network
-  without MITM, USB or a PC.
-- **Premium flags and ad blocking** via a local MITM proxy
-  (`patches/addon.py`) as the remaining optional layer (weekly report
-  analogue and ad-host blocking); can be replaced by in-APK hooks later.
+  details from feed notes, `timetable` directly from the school's
+  Untis page and the weekly report WebView page. Päevik, Puudumised,
+  Tunniplaan and Nädalaraport work on any network without MITM, USB or a PC.
+- **Premium flags** are patched natively; optional ad-host blocking remains
+  in the local MITM layer (`patches/addon.py`) when enabled.
 - **mKool Lite** (`client/`): dependency-free local web client with OAuth
   PKCE, feed-based journal and archive, calculator, Untis timetable and an
   API console.

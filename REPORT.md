@@ -226,7 +226,8 @@ Live read-only verification completed on the real account:
   `https://messaging.ekool.eu/#/?token2={access_token}&locale={lang}`.
 
 Native `PatchOverlay` now installs an in-APK OkHttp factory interceptor
-(`NativePatch.java`) with an embedded Untis parser (`TimetableNative.java`), so
-premium flags, journal grades, absences and timetable synthesis work without a
-proxy; the weekly-report analogue and ad-host blocking remain in the optional
-mitmproxy layer for now.
+(`NativePatch.java`) with an embedded Untis parser (`TimetableNative.java`),
+and `RNCWebViewClient` is patched to intercept `weekly-reports.ekool.eu` and
+serve `WeeklyReportNative` HTML directly. Premium flags, journal grades,
+absences, timetable synthesis and weekly reports therefore work without a
+proxy; ad-host blocking remains in the optional mitmproxy layer.
