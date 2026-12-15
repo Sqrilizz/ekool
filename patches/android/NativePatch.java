@@ -86,6 +86,8 @@ public final class NativePatch {
     private static String currentSemesterName = "";
     private static long currentSemesterStart = 0L;
     private static long currentSemesterEnd = 0L;
+    private static volatile boolean gradeFilterCurrentTerm = true;
+    private static volatile boolean finalGradesMode = false;
 
     private static String enrichedRole = "";
     private static long enrichedAt = 0L;
@@ -1432,6 +1434,26 @@ public final class NativePatch {
         }
     }
 
+    static void setGradeFilterCurrentTerm(boolean enabled) {
+        gradeFilterCurrentTerm = enabled;
+    }
+
+    static boolean isGradeFilterCurrentTerm() {
+        return gradeFilterCurrentTerm;
+    }
+
+    static String gradeFilterLabel() {
+        return gradeFilterCurrentTerm ? "Этот триместр" : "Все оценки";
+    }
+
+    static boolean setFinalGradesMode(boolean enabled) {
+        if (finalGradesMode == enabled) {
+            return false;
+        }
+        finalGradesMode = enabled;
+        return true;
+    }
+
     private static void loadSemesters(String roleId, String auth) {
         long now = System.currentTimeMillis();
         synchronized (FEED_LOCK) {
@@ -1589,6 +1611,9 @@ public final class NativePatch {
     }
 
     private static JSONArray filterForPaevikGrades(JSONArray grades) {
+        if (finalGradesMode || !gradeFilterCurrentTerm) {
+            return grades;
+        }
         if (grades == null || (currentSemesterName.length() == 0 && currentSemesterId.length() == 0)) {
             return grades;
         }
@@ -1600,7 +1625,6 @@ public final class NativePatch {
             }
             int type = grade.optInt("gradeTypeId", -1);
             if (type != 1 && type != 5) {
-                out.put(grade);
                 continue;
             }
             if (grade.has("termId") && !grade.isNull("termId")) {

@@ -483,6 +483,18 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 return;
             }
         }
+        try {
+            if ("Lõplikud hinded".equals(topTitle)) {
+                if (NativePatch.setFinalGradesMode(true)) {
+                    bounceTabsForGradeRefresh(activity);
+                }
+            } else if ("Kõik hinded".equals(topTitle) || "Päevik".equals(topTitle)) {
+                if (NativePatch.setFinalGradesMode(false)) {
+                    bounceTabsForGradeRefresh(activity);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
         String title = topTitle;
         if (title.length() == 0) {
             hideBanner();
@@ -848,6 +860,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
 
         String lowerTitle = title == null ? "" : title.toLowerCase();
         boolean weekly = mode == 2 && (lowerTitle.contains("nädalaraport") || lowerTitle.contains("weekly"));
+        boolean gradeFilter = mode == 1 && "Kõik hinded".equals(title);
         if (weekly) {
             TextView reload = mediumText(activity, "Обновить", 13f, Color.parseColor("#8FCBFF"));
             reload.setGravity(Gravity.CENTER);
@@ -889,8 +902,33 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         titleParams.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
         titleParams.leftMargin = dp(mode == 2 ? 52 : 20);
-        titleParams.rightMargin = dp(weekly ? 104 : (mode == 1 ? 68 : 20));
+        titleParams.rightMargin = dp(weekly ? 104 : (gradeFilter ? 168 : (mode == 1 ? 68 : 20)));
         container.addView(titleView, titleParams);
+
+        if (gradeFilter) {
+            final TextView filter = mediumText(activity, NativePatch.gradeFilterLabel(), 12f,
+                    NativePatch.isGradeFilterCurrentTerm()
+                            ? Color.parseColor("#8FCBFF") : Color.parseColor("#A7B0BA"));
+            filter.setGravity(Gravity.CENTER_VERTICAL);
+            filter.setPadding(dp(8), dp(8), dp(8), dp(8));
+            filter.setClickable(true);
+            filter.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean next = !NativePatch.isGradeFilterCurrentTerm();
+                    NativePatch.setGradeFilterCurrentTerm(next);
+                    filter.setText(NativePatch.gradeFilterLabel());
+                    filter.setTextColor(next ? Color.parseColor("#8FCBFF")
+                            : Color.parseColor("#A7B0BA"));
+                    bounceTabsForGradeRefresh(activity);
+                }
+            });
+            FrameLayout.LayoutParams filterParams = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+            filterParams.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+            filterParams.rightMargin = dp(58);
+            container.addView(filter, filterParams);
+        }
 
         if (mode == 1) {
             if ("Vestlused".equals(title)) {
@@ -942,6 +980,63 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         lp.topMargin = statusBarHeight(activity);
         container.setLayoutParams(lp);
         return container;
+    }
+
+    private void bounceTabsForGradeRefresh(final Activity activity) {
+        try {
+            View root = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
+            View kodu = findClickableTab(root, "Kodu");
+            if (kodu != null) {
+                kodu.performClick();
+            }
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        View decor = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
+                        View paevik = findClickableTab(decor, "Päevik");
+                        if (paevik != null) {
+                            paevik.performClick();
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }, 260L);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private View findClickableTab(View view, String label) {
+        if (view == null || view == bannerView || view == timetableOverlay) {
+            return null;
+        }
+        CharSequence desc = view.getContentDescription();
+        if (desc != null && label.equals(desc.toString().trim()) && view.isClickable()) {
+            return view;
+        }
+        if (view instanceof TextView && !(view instanceof android.widget.Button)) {
+            CharSequence text = ((TextView) view).getText();
+            if (text != null && label.equals(text.toString().trim())) {
+                View current = view;
+                for (int i = 0; i < 4 && current != null; i++) {
+                    if (current.isClickable()) {
+                        return current;
+                    }
+                    android.view.ViewParent parent = current.getParent();
+                    current = parent instanceof View ? (View) parent : null;
+                }
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = group.getChildCount() - 1; i >= 0; i--) {
+                View found = findClickableTab(group.getChildAt(i), label);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static final String[] TT_DAYS_SHORT = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
