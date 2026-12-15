@@ -81,6 +81,11 @@ public final class NativePatch {
     private static String semesterRole = "";
     private static long semesterAt = 0L;
     private static final Map<String, Object> semesterMap = new HashMap<String, Object>();
+    private static JSONArray semesterData = new JSONArray();
+    private static String currentSemesterId = "";
+    private static String currentSemesterName = "";
+    private static long currentSemesterStart = 0L;
+    private static long currentSemesterEnd = 0L;
 
     private static String enrichedRole = "";
     private static long enrichedAt = 0L;
@@ -1093,6 +1098,21 @@ public final class NativePatch {
             }
         }
         Object response = call(chain, "b", new Class<?>[]{requestClass}, request);
+        if ("api-v2.ekool.eu".equals(host) && "GET".equals(method) && path != null
+                && path.matches("^/students/\\d+/semesters$")) {
+            try {
+                String body = readBody(response);
+                JSONObject payload = new JSONObject(body);
+                JSONArray data = payload.optJSONArray("data");
+                if (data != null) {
+                    payload.put("data", sortedSemesters(data));
+                    return buildResponse(response, payload.toString(), 200, "OK",
+                            "application/json; charset=utf-8");
+                }
+            } catch (Throwable ignored) {
+            }
+            return response;
+        }
         if (!"api-v2.ekool.eu".equals(host) || !"POST".equals(method)) {
             return response;
         }
@@ -1133,9 +1153,11 @@ public final class NativePatch {
                     if (journalId.equals(grade.optString("subjectId", ""))
                             || journalId.equals(grade.optString("journalId", ""))) {
                         selected.put(grade);
+                        if (grade.optInt("gradeTypeId", -1) == 2) {
+                        }
                     }
                 }
-                return buildResponse(response, selected.toString(), 200, "OK",
+                return buildResponse(response, filterForPaevikGrades(selected).toString(), 200, "OK",
                         "application/json; charset=utf-8");
             }
             Matcher gradePath = Pattern.compile("^/legacy/grades/(\\d+)/(\\d+)$").matcher(path);
@@ -1417,22 +1439,22 @@ public final class NativePatch {
                 return;
             }
             Map<String, Object> loaded = new HashMap<String, Object>();
+            JSONArray sorted = new JSONArray();
             boolean success = false;
             try {
                 Object result = upstreamJson(API_BASE + "/students/" + roleId + "/semesters", "GET", auth, null);
                 if (result instanceof JSONObject) {
                     success = true;
-                    JSONArray data = ((JSONObject) result).optJSONArray("data");
-                    if (data != null) {
-                        for (int i = 0; i < data.length(); i++) {
-                            JSONObject semester = data.optJSONObject(i);
-                            if (semester == null) {
-                                continue;
-                            }
-                            String name = semester.optString("name", "");
-                            if (name.length() > 0 && semester.has("id") && !semester.isNull("id")) {
-                                loaded.put(name, semester.opt("id"));
-                            }
+                    JSONArray rawData = ((JSONObject) result).optJSONArray("data");
+                    sorted = sortedSemesters(rawData);
+                    for (int i = 0; i < sorted.length(); i++) {
+                        JSONObject semester = sorted.optJSONObject(i);
+                        if (semester == null) {
+                            continue;
+                        }
+                        String name = semester.optString("name", "");
+                        if (name.length() > 0 && semester.has("id") && !semester.isNull("id")) {
+                            loaded.put(name, semester.opt("id"));
                         }
                     }
                 }
@@ -1441,10 +1463,172 @@ public final class NativePatch {
             if (success) {
                 semesterMap.clear();
                 semesterMap.putAll(loaded);
+                semesterData = sorted;
+                updateCurrentSemester(sorted, now);
                 semesterRole = roleId;
                 semesterAt = now;
             }
         }
+    }
+
+    private static JSONArray sortedSemesters(JSONArray data) {
+        JSONArray sorted = new JSONArray();
+        if (data == null) {
+            return sorted;
+        }
+        List<JSONObject> list = new ArrayList<JSONObject>();
+        for (int i = 0; i < data.length(); i++) {
+            JSONObject semester = data.optJSONObject(i);
+            if (semester != null) {
+                list.add(semester);
+            }
+        }
+        java.util.Collections.sort(list, new Comparator<JSONObject>() {
+            @Override
+            public int compare(JSONObject a, JSONObject b) {
+                return a.optString("start_date", "").compareTo(b.optString("start_date", ""));
+            }
+        });
+        for (int i = 0; i < list.size(); i++) {
+            sorted.put(list.get(i));
+        }
+        return sorted;
+    }
+
+    private static long parseIsoDay(String value, boolean endOfDay) {
+        if (value == null || value.length() < 10) {
+            return 0L;
+        }
+        try {
+            java.text.SimpleDateFormat format = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            format.setLenient(false);
+            java.util.Date date = format.parse(value.substring(0, 10));
+            if (date == null) {
+                return 0L;
+            }
+            long ms = date.getTime();
+            return endOfDay ? ms + 86399999L : ms;
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    private static void updateCurrentSemester(JSONArray semesters, long now) {
+        currentSemesterId = "";
+        currentSemesterName = "";
+        currentSemesterStart = 0L;
+        currentSemesterEnd = 0L;
+        if (semesters == null || semesters.length() == 0) {
+            return;
+        }
+        JSONObject fallback = null;
+        JSONObject active = null;
+        for (int i = 0; i < semesters.length(); i++) {
+            JSONObject semester = semesters.optJSONObject(i);
+            if (semester == null) {
+                continue;
+            }
+            long start = parseIsoDay(semester.optString("start_date", ""), false);
+            long end = parseIsoDay(semester.optString("end_date", ""), true);
+            if (start <= 0L) {
+                continue;
+            }
+            if (start <= now) {
+                fallback = semester;
+            }
+            if (now >= start && (end <= 0L || now <= end)) {
+                active = semester;
+                break;
+            }
+        }
+        JSONObject chosen = active != null ? active : fallback;
+        if (chosen == null) {
+            return;
+        }
+        currentSemesterId = chosen.has("id") && !chosen.isNull("id") ? String.valueOf(chosen.opt("id")) : "";
+        currentSemesterName = chosen.optString("name", "");
+        currentSemesterStart = parseIsoDay(chosen.optString("start_date", ""), false);
+        currentSemesterEnd = parseIsoDay(chosen.optString("end_date", ""), true);
+    }
+
+    private static long gradeTimeMs(JSONObject grade) {
+        try {
+            long seq = grade.optLong("orderSeq", 0L);
+            if (seq > 100000000000L) {
+                return seq;
+            }
+            long created = grade.optLong("createdTimestamp", 0L);
+            if (created > 100000000000L) {
+                return created;
+            }
+            if (created > 1000000000L) {
+                return created * 1000L;
+            }
+            String[] fields = {"lastModified", "createdDateTime", "createdDate", "lessonDate"};
+            String[] patterns = {"dd.MM.yyyy HH:mm", "dd.MM.yyyy HH:mm:ss", "dd.MM.yyyy"};
+            for (int f = 0; f < fields.length; f++) {
+                String value = grade.optString(fields[f], "");
+                if (value == null || value.length() < 8 || "null".equals(value)) {
+                    continue;
+                }
+                for (int p = 0; p < patterns.length; p++) {
+                    try {
+                        java.text.SimpleDateFormat format = new java.text.SimpleDateFormat(patterns[p], Locale.US);
+                        format.setLenient(false);
+                        java.util.Date date = format.parse(value);
+                        if (date != null) {
+                            return date.getTime();
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0L;
+    }
+
+    private static JSONArray filterForPaevikGrades(JSONArray grades) {
+        if (grades == null || (currentSemesterName.length() == 0 && currentSemesterId.length() == 0)) {
+            return grades;
+        }
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < grades.length(); i++) {
+            JSONObject grade = grades.optJSONObject(i);
+            if (grade == null) {
+                continue;
+            }
+            int type = grade.optInt("gradeTypeId", -1);
+            if (type != 1 && type != 5) {
+                out.put(grade);
+                continue;
+            }
+            if (grade.has("termId") && !grade.isNull("termId")) {
+                if (currentSemesterId.length() > 0
+                        && currentSemesterId.equals(String.valueOf(grade.opt("termId")))) {
+                    out.put(grade);
+                }
+                continue;
+            }
+            String termName = grade.optString("termName", "");
+            if (termName.length() > 0 && !"null".equalsIgnoreCase(termName)) {
+                if (termName.equalsIgnoreCase(currentSemesterName)) {
+                    out.put(grade);
+                }
+                continue;
+            }
+            long time = gradeTimeMs(grade);
+            if (time <= 0L) {
+                out.put(grade);
+                continue;
+            }
+            if (currentSemesterStart <= 0L
+                    || (time >= currentSemesterStart
+                    && (currentSemesterEnd <= 0L || time <= currentSemesterEnd))) {
+                out.put(grade);
+            }
+        }
+        return out;
     }
 
     private static JSONArray enrichGrades(String roleId, String auth) {
