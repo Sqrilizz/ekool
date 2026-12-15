@@ -60,7 +60,6 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
     private TextView button;
     private View bannerView;
     private String bannerKey = "";
-    private android.graphics.Bitmap bannerBitmap;
     private String lastGrades = "";
     private Dialog activeDialog;
     private FrameLayout timetableOverlay;
@@ -126,6 +125,10 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
         }
         try {
             NativePatch.install();
+        } catch (Throwable ignored) {
+        }
+        try {
+            NativePatch.prefetchWebAssets(app);
         } catch (Throwable ignored) {
         }
         try {
@@ -487,7 +490,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             removeBanner();
             bannerView = createBanner(activity, title, mode);
             FrameLayout.LayoutParams bannerParams = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(mode == 1 ? 68 : 76));
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(60));
             bannerParams.gravity = Gravity.TOP;
             bannerParams.topMargin = statusBarHeight(activity);
             decor.addView(bannerView, bannerParams);
@@ -793,47 +796,23 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
     private View createBanner(final Activity activity, final String title, final int mode) {
         FrameLayout container = new FrameLayout(activity);
         container.setClickable(false);
-        container.setElevation(dp(4));
-        GradientDrawable clip = new GradientDrawable();
-        clip.setColor(Color.parseColor("#0C0C0C"));
-        int radius = dp(16);
-        clip.setCornerRadii(new float[]{0, 0, 0, 0, radius, radius, radius, radius});
-        container.setBackground(clip);
-        container.setClipToOutline(true);
+        container.setElevation(dp(2));
+        container.setBackgroundColor(Color.parseColor("#0C0C0C"));
 
-        try {
-            if (bannerBitmap == null) {
-                java.io.InputStream stream = activity.getAssets().open("banner_test.jpg");
-                try {
-                    bannerBitmap = android.graphics.BitmapFactory.decodeStream(stream);
-                } finally {
-                    stream.close();
-                }
-            }
-            if (bannerBitmap != null) {
-                ImageView image = new ImageView(activity);
-                image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                image.setImageBitmap(bannerBitmap);
-                image.setVisibility(View.VISIBLE);
-                FrameLayout.LayoutParams imageParams = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-                container.addView(image, imageParams);
-            }
-        } catch (Throwable error) {
-            try {
-                android.util.Log.e("PatchOverlay", "banner load failed", error);
-            } catch (Throwable ignored) {
-            }
-        }
+        View hairline = new View(activity);
+        hairline.setBackgroundColor(Color.parseColor("#181C20"));
+        FrameLayout.LayoutParams hairlineLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        hairlineLp.gravity = Gravity.BOTTOM;
+        container.addView(hairline, hairlineLp);
 
         if (mode == 2) {
             TextView back = new TextView(activity);
             back.setText("←");
-            back.setTextColor(Color.parseColor("#E7E9EC"));
-            back.setTextSize(22f);
-            back.setTypeface(Typeface.DEFAULT_BOLD);
+            back.setTextColor(Color.parseColor("#F1F4F7"));
+            back.setTextSize(24f);
+            back.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
             back.setGravity(Gravity.CENTER);
-            back.setBackground(rounded(Color.parseColor("#99000000"), 0, 20));
             back.setClickable(true);
             back.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -841,21 +820,18 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                     dispatchBack(activity);
                 }
             });
-            FrameLayout.LayoutParams backParams = new FrameLayout.LayoutParams(dp(40), dp(40));
+            FrameLayout.LayoutParams backParams = new FrameLayout.LayoutParams(dp(44), dp(44));
             backParams.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
-            backParams.leftMargin = dp(10);
+            backParams.leftMargin = dp(8);
             container.addView(back, backParams);
         }
 
         String lowerTitle = title == null ? "" : title.toLowerCase();
-        if (mode == 2 && (lowerTitle.contains("nädalaraport") || lowerTitle.contains("weekly"))) {
-            TextView reload = new TextView(activity);
-            reload.setText("⟳");
-            reload.setTextColor(Color.parseColor("#E7E9EC"));
-            reload.setTextSize(22f);
-            reload.setTypeface(Typeface.DEFAULT_BOLD);
+        boolean weekly = mode == 2 && (lowerTitle.contains("nädalaraport") || lowerTitle.contains("weekly"));
+        if (weekly) {
+            TextView reload = mediumText(activity, "Обновить", 13f, Color.parseColor("#8FCBFF"));
             reload.setGravity(Gravity.CENTER);
-            reload.setBackground(rounded(Color.parseColor("#99000000"), 0, 20));
+            reload.setPadding(dp(16), 0, dp(20), 0);
             reload.setClickable(true);
             reload.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -872,9 +848,9 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
                     }
                 }
             });
-            FrameLayout.LayoutParams reloadParams = new FrameLayout.LayoutParams(dp(40), dp(40));
+            FrameLayout.LayoutParams reloadParams = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
             reloadParams.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-            reloadParams.rightMargin = dp(10);
             container.addView(reload, reloadParams);
         }
 
@@ -884,52 +860,64 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             displayTitle = title + "  ⌄";
         }
         titleView.setText(displayTitle);
-        titleView.setTextColor(Color.parseColor("#F3F4F6"));
-        titleView.setTextSize(mode == 1 ? 20f : 16f);
-        titleView.setTypeface(Typeface.DEFAULT_BOLD);
+        titleView.setTextColor(Color.parseColor("#F1F4F7"));
+        titleView.setTextSize(mode == 1 ? 20f : 18f);
+        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
-        titleView.setPadding(dp(12), dp(6), dp(12), dp(6));
-        titleView.setBackground(rounded(Color.parseColor("#99000000"), 0, 14));
         FrameLayout.LayoutParams titleParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         titleParams.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
-        titleParams.leftMargin = dp(mode == 2 ? 60 : 16);
-        titleParams.rightMargin = dp(64);
+        titleParams.leftMargin = dp(mode == 2 ? 52 : 20);
+        titleParams.rightMargin = dp(weekly ? 104 : (mode == 1 ? 68 : 20));
         container.addView(titleView, titleParams);
 
         if (mode == 1) {
-            boolean gear = "Vestlused".equals(title);
-            TextView accessory = new TextView(activity);
-            accessory.setGravity(Gravity.CENTER);
-            if (gear) {
-                accessory.setText("⚙");
-                accessory.setTextColor(Color.parseColor("#9CA3AF"));
-                accessory.setTextSize(24f);
+            if ("Vestlused".equals(title)) {
+                TextView gear = new TextView(activity);
+                gear.setText("⚙");
+                gear.setTextColor(Color.parseColor("#A7B0BA"));
+                gear.setTextSize(22f);
+                gear.setGravity(Gravity.CENTER);
+                FrameLayout.LayoutParams gearParams = new FrameLayout.LayoutParams(dp(44), dp(44));
+                gearParams.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+                gearParams.rightMargin = dp(12);
+                container.addView(gear, gearParams);
             } else {
-                accessory.setText("M");
-                accessory.setTextColor(Color.WHITE);
-                accessory.setTextSize(18f);
-                accessory.setTypeface(Typeface.DEFAULT_BOLD);
-                GradientDrawable oval = new GradientDrawable();
-                oval.setShape(GradientDrawable.OVAL);
-                oval.setColor(Color.parseColor("#A19C98"));
-                accessory.setBackground(oval);
+                View profile = new View(activity) {
+                    @Override
+                    protected void onDraw(android.graphics.Canvas canvas) {
+                        android.graphics.Paint paint = new android.graphics.Paint(
+                                android.graphics.Paint.ANTI_ALIAS_FLAG);
+                        float w = getWidth();
+                        float h = getHeight();
+                        float cx = w / 2f;
+                        float cy = h / 2f;
+                        float radius = Math.min(w, h) * 0.42f;
+                        paint.setColor(Color.parseColor("#A7B0BA"));
+                        paint.setStyle(android.graphics.Paint.Style.FILL);
+                        canvas.save();
+                        android.graphics.Path clip = new android.graphics.Path();
+                        clip.addCircle(cx, cy, radius, android.graphics.Path.Direction.CW);
+                        canvas.clipPath(clip);
+                        canvas.drawCircle(cx, cy - radius * 0.22f, radius * 0.34f, paint);
+                        canvas.drawCircle(cx, cy + radius * 0.72f, radius * 0.72f, paint);
+                        canvas.restore();
+                        paint.setStyle(android.graphics.Paint.Style.STROKE);
+                        paint.setStrokeWidth(dp(1.5f));
+                        paint.setColor(Color.parseColor("#4A535C"));
+                        canvas.drawCircle(cx, cy, radius, paint);
+                    }
+                };
+                FrameLayout.LayoutParams profileParams = new FrameLayout.LayoutParams(dp(36), dp(36));
+                profileParams.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+                profileParams.rightMargin = dp(18);
+                container.addView(profile, profileParams);
             }
-            FrameLayout.LayoutParams accessoryParams = new FrameLayout.LayoutParams(dp(42), dp(42));
-            if (gear) {
-                accessoryParams.gravity = Gravity.END | Gravity.TOP;
-                accessoryParams.topMargin = dp(17);
-                accessoryParams.rightMargin = dp(18);
-            } else {
-                accessoryParams.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-                accessoryParams.rightMargin = dp(14);
-            }
-            container.addView(accessory, accessoryParams);
         }
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(mode == 1 ? 68 : 76));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(60));
         lp.gravity = Gravity.TOP;
         lp.topMargin = statusBarHeight(activity);
         container.setLayoutParams(lp);

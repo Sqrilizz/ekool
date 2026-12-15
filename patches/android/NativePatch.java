@@ -32,6 +32,12 @@ public final class NativePatch {
     private static final String DEFAULT_TIMETABLE_URL = "https://laagna.tln.edu.ee/oppetoo/tunniplaan/";
     private static final String TIMETABLE_CLASS = "9B";
     private static final long FEED_CACHE_MS = 30000L;
+    private static final long WEB_CACHE_DAY_MS = 24L * 60L * 60L * 1000L;
+    private static final long WEB_CACHE_MONTH_MS = 30L * WEB_CACHE_DAY_MS;
+    private static final String WEB_CACHE_UA = "Mozilla/5.0 (Linux; Android 16; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36";
+    private static final Object WEB_CACHE_LOCKS_GUARD = new Object();
+    private static final Map<String, Object> WEB_CACHE_LOCKS = new HashMap<String, Object>();
+    private static android.content.Context appContext;
 
     private static String authHeader = "";
     private static String timetableUrl = DEFAULT_TIMETABLE_URL;
@@ -162,7 +168,7 @@ public final class NativePatch {
             if (request == null || request.getUrl() == null) {
                 return null;
             }
-            return interceptWebUrl(request.getUrl().toString());
+            return interceptWebUrl(view, request.getUrl().toString());
         } catch (Throwable error) {
             android.util.Log.e("MkoolNative", "web intercept failed", error);
             return null;
@@ -172,14 +178,15 @@ public final class NativePatch {
     public static android.webkit.WebResourceResponse interceptWebRequest(
             android.webkit.WebView view, String url) {
         try {
-            return interceptWebUrl(url);
+            return interceptWebUrl(view, url);
         } catch (Throwable error) {
             android.util.Log.e("MkoolNative", "web intercept failed", error);
             return null;
         }
     }
 
-    private static android.webkit.WebResourceResponse interceptWebUrl(String url) {
+    private static android.webkit.WebResourceResponse interceptWebUrl(
+            android.webkit.WebView view, String url) {
         if (url == null || url.length() == 0) {
             return null;
         }
@@ -189,22 +196,483 @@ public final class NativePatch {
             return null;
         }
         host = host.toLowerCase();
-        if (!host.equals("weekly-reports.ekool.eu") && !host.endsWith(".weekly-reports.ekool.eu")) {
-            return null;
+        if (host.equals("weekly-reports.ekool.eu") || host.endsWith(".weekly-reports.ekool.eu")) {
+            String html = WeeklyReportNative.buildHtml(uri.getPath());
+            byte[] bytes;
+            try {
+                bytes = html.getBytes("UTF-8");
+            } catch (Throwable ignored) {
+                bytes = html.getBytes();
+            }
+            Map<String, String> headers = new HashMap<String, String>();
+            headers.put("Cache-Control", "no-store");
+            headers.put("Access-Control-Allow-Origin", "*");
+            return new android.webkit.WebResourceResponse(
+                    "text/html", "utf-8", 200, "OK", headers,
+                    new java.io.ByteArrayInputStream(bytes));
         }
-        String html = WeeklyReportNative.buildHtml(uri.getPath());
+        if (isAnalyticsHost(host)) {
+            return emptyAnalyticsResponse();
+        }
+        return interceptStaticWebAsset(view, url);
+    }
+
+    private static boolean isAnalyticsHost(String host) {
+        if (host == null) {
+            return false;
+        }
+        return host.equals("www.googletagmanager.com")
+                || host.equals("googletagmanager.com")
+                || host.endsWith(".googletagmanager.com")
+                || host.endsWith("google-analytics.com")
+                || host.endsWith("doubleclick.net");
+    }
+
+    private static android.webkit.WebResourceResponse emptyAnalyticsResponse() {
         byte[] bytes;
         try {
-            bytes = html.getBytes("UTF-8");
+            bytes = ("window.dataLayer=window.dataLayer||[];"
+                    + "function gtag(){window.dataLayer.push(arguments);}").getBytes("UTF-8");
         } catch (Throwable ignored) {
-            bytes = html.getBytes();
+            bytes = new byte[0];
         }
         Map<String, String> headers = new HashMap<String, String>();
-        headers.put("Cache-Control", "no-store");
+        headers.put("Cache-Control", "public, max-age=86400");
         headers.put("Access-Control-Allow-Origin", "*");
         return new android.webkit.WebResourceResponse(
-                "text/html", "utf-8", 200, "OK", headers,
+                "application/javascript", "utf-8", 200, "OK", headers,
                 new java.io.ByteArrayInputStream(bytes));
+    }
+
+    public static void prefetchWebAssets(android.content.Context context) {
+        if (context == null) {
+            return;
+        }
+        appContext = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        Thread thread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                prefetchMessagingAssets();
+            }
+        }, "MkoolWebPrefetch");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private static void prefetchMessagingAssets() {
+        try {
+            java.io.File dir = webCacheDirectory(appContext);
+            if (dir == null) {
+                return;
+            }
+            String htmlUrl = "https://messaging.ekool.eu/";
+            ensurePrefetched(dir, htmlUrl);
+            String html = readCachedText(dir, htmlUrl);
+            if (html == null) {
+                return;
+            }
+            List<String> queue = new ArrayList<String>();
+            Matcher matcher = Pattern.compile("(?:src|href)\\s*=\\s*\"([^\"]+)\"").matcher(html);
+            while (matcher.find()) {
+                addPrefetchUrl(queue, htmlUrl, matcher.group(1));
+            }
+            int index = 0;
+            while (index < queue.size() && index < 160) {
+                String asset = queue.get(index++);
+                ensurePrefetched(dir, asset);
+                if (asset.contains(".css")) {
+                    String css = readCachedText(dir, asset);
+                    if (css != null) {
+                        Matcher urls = Pattern.compile("url\\(\\s*['\"]?([^'\")]+)['\"]?\\s*\\)").matcher(css);
+                        while (urls.find()) {
+                            addPrefetchUrl(queue, asset, urls.group(1));
+                        }
+                    }
+                } else if (asset.contains(".js")) {
+                    String js = readCachedText(dir, asset);
+                    if (js != null) {
+                        Matcher rel = Pattern.compile("\"\\./([A-Za-z0-9_.-]+\\.(?:js|css))\"").matcher(js);
+                        while (rel.find()) {
+                            addPrefetchUrl(queue, asset, "./" + rel.group(1));
+                        }
+                        Matcher mapped = Pattern.compile("\"(assets/[A-Za-z0-9_.-]+\\.(?:js|css))\"").matcher(js);
+                        while (mapped.find()) {
+                            addPrefetchUrl(queue, "https://messaging.ekool.eu/", mapped.group(1));
+                            addPrefetchUrl(queue, "https://web-assets.ekool.eu/messaging-frontend/", mapped.group(1));
+                        }
+                    }
+                }
+            }
+            for (int i = 0; i < queue.size(); i++) {
+                String envUrl = queue.get(i);
+                if (envUrl.contains("/config/env.js")) {
+                    String env = readCachedText(dir, envUrl);
+                    if (env != null) {
+                        Matcher cdn = Pattern.compile("\"VITE_FRONTEND_TOLGEE_CDN\":\"([^\"]+)\"").matcher(env);
+                        if (cdn.find()) {
+                            String base = cdn.group(1);
+                            String[] spaces = {"monorepo", "error-toasts"};
+                            String[] locales = {"et", "en", "ru"};
+                            for (int s = 0; s < spaces.length; s++) {
+                                for (int l = 0; l < locales.length; l++) {
+                                    ensurePrefetched(dir, base + "/" + spaces[s] + "/" + locales[l] + ".json");
+                                }
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void addPrefetchUrl(List<String> queue, String baseUrl, String ref) {
+        try {
+            if (ref == null) {
+                return;
+            }
+            String value = ref.trim();
+            if (value.length() == 0 || value.startsWith("data:") || value.startsWith("#")
+                    || value.startsWith("javascript:")) {
+                return;
+            }
+            String abs = new URL(new URL(baseUrl), value).toString();
+            int hash = abs.indexOf('#');
+            if (hash >= 0) {
+                abs = abs.substring(0, hash);
+            }
+            if (staticAssetTtl(abs) <= 0) {
+                return;
+            }
+            if (!queue.contains(abs)) {
+                queue.add(abs);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static long staticAssetTtl(String url) {
+        try {
+            URL parsed = new URL(url);
+            String host = parsed.getHost();
+            if (host == null) {
+                return -1L;
+            }
+            host = host.toLowerCase(Locale.US);
+            String path = parsed.getPath();
+            if (path == null) {
+                path = "";
+            }
+            if ("messaging.ekool.eu".equals(host)) {
+                if (path.length() == 0 || "/".equals(path) || "/index.html".equals(path)) {
+                    return WEB_CACHE_DAY_MS;
+                }
+                if (path.startsWith("/config/") && path.endsWith(".js")) {
+                    return WEB_CACHE_DAY_MS;
+                }
+                if (path.startsWith("/assets/")) {
+                    return WEB_CACHE_MONTH_MS;
+                }
+                return -1L;
+            }
+            if ("web-assets.ekool.eu".equals(host) && path.startsWith("/messaging-frontend/assets/")) {
+                return WEB_CACHE_MONTH_MS;
+            }
+            if ("tolgee-translations.ekool.eu".equals(host) && path.startsWith("/translations/")) {
+                return WEB_CACHE_MONTH_MS;
+            }
+            if ("files.ekool.eu".equals(host)) {
+                if (path.startsWith("/favicons/")) {
+                    return WEB_CACHE_MONTH_MS;
+                }
+                if (path.startsWith("/ekool-files/profiles/")) {
+                    return WEB_CACHE_DAY_MS;
+                }
+                return -1L;
+            }
+            if (host.endsWith("unpkg.com") && path.contains("@simplewebauthn/")) {
+                return WEB_CACHE_MONTH_MS;
+            }
+            if ("fonts.googleapis.com".equals(host) && path.startsWith("/css")) {
+                return WEB_CACHE_DAY_MS;
+            }
+            if ("fonts.gstatic.com".equals(host)) {
+                return WEB_CACHE_MONTH_MS;
+            }
+            if (host.endsWith("jsdelivr.net") && path.contains("@mdi/font")) {
+                return WEB_CACHE_DAY_MS;
+            }
+        } catch (Throwable ignored) {
+        }
+        return -1L;
+    }
+
+    private static android.webkit.WebResourceResponse interceptStaticWebAsset(
+            android.webkit.WebView view, String url) {
+        String cleanUrl = url;
+        int hash = cleanUrl.indexOf('#');
+        if (hash >= 0) {
+            cleanUrl = cleanUrl.substring(0, hash);
+        }
+        long ttl = staticAssetTtl(cleanUrl);
+        if (ttl <= 0) {
+            return null;
+        }
+        android.content.Context context = view != null ? view.getContext() : null;
+        if (context == null) {
+            context = appContext;
+        }
+        java.io.File dir = webCacheDirectory(context);
+        if (dir == null) {
+            return null;
+        }
+        String key = webCacheKey(cleanUrl);
+        Object lock = webCacheLock(key);
+        synchronized (lock) {
+            android.webkit.WebResourceResponse cached = serveCachedWebAsset(dir, key, ttl);
+            if (cached != null) {
+                return cached;
+            }
+            return fetchAndCacheWebAsset(dir, key, cleanUrl, ttl);
+        }
+    }
+
+    private static void ensurePrefetched(java.io.File dir, String url) {
+        if (dir == null || url == null) {
+            return;
+        }
+        long ttl = staticAssetTtl(url);
+        if (ttl <= 0) {
+            return;
+        }
+        String key = webCacheKey(url);
+        Object lock = webCacheLock(key);
+        synchronized (lock) {
+            if (isCachedWebAssetFresh(dir, key, ttl)) {
+                return;
+            }
+            android.webkit.WebResourceResponse response = fetchAndCacheWebAsset(dir, key, url, ttl);
+            if (response != null) {
+                try {
+                    if (response.getData() != null) {
+                        response.getData().close();
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    private static java.io.File webCacheDirectory(android.content.Context context) {
+        if (context == null) {
+            return null;
+        }
+        try {
+            java.io.File dir = new java.io.File(context.getCacheDir(), "mkool-web");
+            if (!dir.exists() && !dir.mkdirs() && !dir.exists()) {
+                return null;
+            }
+            return dir;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static String webCacheKey(String url) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] bytes = digest.digest(url.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < bytes.length; i++) {
+                int value = bytes[i] & 0xFF;
+                if (value < 16) {
+                    sb.append('0');
+                }
+                sb.append(Integer.toHexString(value));
+            }
+            return sb.toString();
+        } catch (Throwable ignored) {
+            return Integer.toHexString(url.hashCode());
+        }
+    }
+
+    private static Object webCacheLock(String key) {
+        synchronized (WEB_CACHE_LOCKS_GUARD) {
+            Object lock = WEB_CACHE_LOCKS.get(key);
+            if (lock == null) {
+                lock = new Object();
+                WEB_CACHE_LOCKS.put(key, lock);
+            }
+            return lock;
+        }
+    }
+
+    private static boolean isCachedWebAssetFresh(java.io.File dir, String key, long ttl) {
+        java.io.File data = new java.io.File(dir, key + ".bin");
+        java.io.File meta = new java.io.File(dir, key + ".txt");
+        if (!data.exists() || !meta.exists() || data.length() <= 0) {
+            return false;
+        }
+        long age = System.currentTimeMillis() - data.lastModified();
+        return age >= -1000L && age <= ttl;
+    }
+
+    private static android.webkit.WebResourceResponse serveCachedWebAsset(
+            java.io.File dir, String key, long ttl) {
+        if (!isCachedWebAssetFresh(dir, key, ttl)) {
+            return null;
+        }
+        java.io.File data = new java.io.File(dir, key + ".bin");
+        java.io.File meta = new java.io.File(dir, key + ".txt");
+        try {
+            String mime = "application/octet-stream";
+            String encoding = null;
+            BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    new java.io.FileInputStream(meta), "UTF-8"));
+            try {
+                String mimeLine = reader.readLine();
+                String encLine = reader.readLine();
+                if (mimeLine != null && mimeLine.trim().length() > 0) {
+                    mime = mimeLine.trim();
+                }
+                if (encLine != null && encLine.trim().length() > 0) {
+                    encoding = encLine.trim();
+                }
+            } finally {
+                reader.close();
+            }
+            Map<String, String> headers = new HashMap<String, String>();
+            headers.put("Cache-Control", "public, max-age=" + (ttl / 1000L));
+            headers.put("Access-Control-Allow-Origin", "*");
+            headers.put("Content-Length", String.valueOf(data.length()));
+            return new android.webkit.WebResourceResponse(
+                    mime, encoding, 200, "OK", headers,
+                    new java.io.FileInputStream(data));
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static android.webkit.WebResourceResponse fetchAndCacheWebAsset(
+            java.io.File dir, String key, String url, long ttl) {
+        HttpURLConnection conn = null;
+        java.io.File tmpData = new java.io.File(dir, key + ".tmp");
+        java.io.File tmpMeta = new java.io.File(dir, key + ".tmpmeta");
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection(java.net.Proxy.NO_PROXY);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", WEB_CACHE_UA);
+            conn.setRequestProperty("Accept-Encoding", "gzip");
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                return null;
+            }
+            String contentType = conn.getContentType();
+            String mime = "application/octet-stream";
+            String encoding = null;
+            if (contentType != null) {
+                String lower = contentType.toLowerCase(Locale.US);
+                int semi = lower.indexOf(';');
+                String m = (semi >= 0 ? lower.substring(0, semi) : lower).trim();
+                if (m.length() > 0) {
+                    mime = m;
+                }
+                int cs = lower.indexOf("charset=");
+                if (cs >= 0) {
+                    encoding = lower.substring(cs + 8).trim();
+                    int end = encoding.indexOf(';');
+                    if (end >= 0) {
+                        encoding = encoding.substring(0, end).trim();
+                    }
+                    encoding = encoding.replace("\"", "");
+                }
+            }
+            if (encoding == null && (mime.startsWith("text/") || mime.contains("javascript")
+                    || mime.contains("json") || mime.contains("svg"))) {
+                encoding = "utf-8";
+            }
+            InputStream in = conn.getInputStream();
+            String encodingHeader = conn.getContentEncoding();
+            if (encodingHeader != null && encodingHeader.toLowerCase(Locale.US).contains("gzip")) {
+                in = new java.util.zip.GZIPInputStream(in);
+            }
+            OutputStream out = new java.io.FileOutputStream(tmpData);
+            try {
+                byte[] buffer = new byte[32768];
+                int count;
+                while ((count = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, count);
+                }
+            } finally {
+                try {
+                    in.close();
+                } catch (Throwable ignored) {
+                }
+                out.close();
+            }
+            tmpData.setLastModified(System.currentTimeMillis());
+            OutputStream metaOut = new java.io.FileOutputStream(tmpMeta);
+            try {
+                metaOut.write((mime + "\n" + (encoding == null ? "" : encoding)).getBytes("UTF-8"));
+            } finally {
+                metaOut.close();
+            }
+            java.io.File data = new java.io.File(dir, key + ".bin");
+            java.io.File meta = new java.io.File(dir, key + ".txt");
+            if (tmpData.renameTo(data)) {
+                if (!tmpMeta.renameTo(meta)) {
+                    tmpMeta.delete();
+                }
+                return serveCachedWebAsset(dir, key, ttl);
+            }
+            return null;
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Throwable ignored) {
+                }
+            }
+            if (tmpData.exists()) {
+                tmpData.delete();
+            }
+            if (tmpMeta.exists()) {
+                tmpMeta.delete();
+            }
+        }
+    }
+
+    private static String readCachedText(java.io.File dir, String url) {
+        try {
+            long ttl = staticAssetTtl(url);
+            if (ttl <= 0) {
+                return null;
+            }
+            String key = webCacheKey(url);
+            if (!isCachedWebAssetFresh(dir, key, ttl)) {
+                return null;
+            }
+            java.io.File data = new java.io.File(dir, key + ".bin");
+            java.io.FileInputStream in = new java.io.FileInputStream(data);
+            try {
+                byte[] bytes = new byte[(int) Math.min(data.length(), 4096L * 1024L)];
+                int offset = 0;
+                int read;
+                while (offset < bytes.length && (read = in.read(bytes, offset, bytes.length - offset)) > 0) {
+                    offset += read;
+                }
+                return new String(bytes, 0, offset, "UTF-8");
+            } finally {
+                in.close();
+            }
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static Object interceptChain(Object chain) throws Throwable {
