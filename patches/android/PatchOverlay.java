@@ -1018,7 +1018,7 @@ public final class PatchOverlay implements Application.ActivityLifecycleCallback
             timetableOverlay.setBackgroundColor(Color.parseColor("#000000"));
             timetableOverlay.setClickable(true);
             timetableOverlay.setElevation(dp(5));
-            int top = statusBarHeight(activity) + dp(122);
+            int top = statusBarHeight(activity) + dp(106);
             android.util.DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
             int decorHeight = decor.getHeight() > 0 ? decor.getHeight() : metrics.heightPixels;
             int navInset = 0;
